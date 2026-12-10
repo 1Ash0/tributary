@@ -11,10 +11,14 @@ import argparse
 import sys
 from pathlib import Path
 
+import yaml
+
 from lakehouse.store import Lakehouse, dumps
 from lineage.crawl import crawl_schema
 from lineage.estate import estate_lineage
-from tools.config import load_config, warehouse_dsn
+from tools.config import ROOT, load_config, warehouse_dsn
+
+GLOSSARY = ROOT / "estate" / "spec" / "metrics.yaml"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -48,6 +52,17 @@ def main(argv: list[str] | None = None) -> int:
                     "source_ref": ref,
                 }
             )
+    for g in yaml.safe_load(GLOSSARY.read_text(encoding="utf-8"))["glossary"]:
+        # declared term and definition only; the links are truth (DATA.md 3.1) and are never loaded
+        entities.append(
+            {
+                "kind": "term",
+                "qualified_name": g["term"],
+                "attrs_json": dumps({"definition": g["definition"]}),
+                "provenance": "declared",
+                "source_ref": "estate:spec/metrics.yaml#glossary",
+            }
+        )
     for job, lin in estate_lineage(cfg):
         for e in lin.edges:
             edges.append(

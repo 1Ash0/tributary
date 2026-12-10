@@ -1,0 +1,62 @@
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+
+import jsonschema
+import pytest
+
+from agents import review
+from agents.enrichment import agents as ag
+from agents.llm import ProviderError, StubProvider, from_env
+from lakehouse.store import Lakehouse
+
+T = datetime(2026, 12, 11, tzinfo=UTC)
+COLS = [ag.Column("pii.c.email", "text", ("a@example.org",)), ag.Column("mart.f.gmv", "numeric", ("1.5",))]
+
+
+def test_rule_baseline() -> None:
+    rows = ag.run_pii(ag.RULE_BASELINE, COLS, T)
+    vals = {r["entity_id"]: json.loads(r["body_json"])["value"] for r in rows}
+    assert vals["pii.c.email"]["kind"] == "email" and not vals["mart.f.gmv"]["is_pii"]
+    assert {r["provenance"] for r in rows} == {"agent-suggested"}
+    assert json.loads(rows[0]["body_json"])["model"] == "name-regex-v1"
+
+
+def test_stub_output_is_schema_checked() -> None:
+    bad = StubProvider(lambda *_: {"is_pii": "yes"})
+    with pytest.raises(jsonschema.ValidationError):
+        ag.classify_pii(bad, COLS[0])
+
+
+def test_link_schema_restricts_to_candidates() -> None:
+    p = StubProvider(lambda *_: {"links": [{"column": "x.y.z", "confidence": 0.5}]})
+    with pytest.raises(jsonschema.ValidationError):
+        ag.link_term(p, "GMV", "d", ["mart.f.gmv"])
+    ok = StubProvider(lambda *_: {"links": [{"column": "mart.f.gmv", "confidence": 0.7}]})
+    rows = ag.run_links(ok, [("GMV", "d")], ["mart.f.gmv"], T)
+    assert rows[0]["entity_id"] == "mart.f.gmv" and json.loads(rows[0]["body_json"])["value"]["term"] == "GMV"
+
+
+def test_withheld_tables_send_no_samples() -> None:
+    c = ag.Column("raw.order_reviews.review_comment_message", "text", ())
+    assert "(withheld or empty)" in ag.describe(c)
+
+
+def test_no_key_refuses(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.setattr("agents.llm.ROOT", tmp_path)
+    with pytest.raises(ProviderError):
+        from_env()
+
+
+def test_review_appends_human_decision(tmp_path: Path) -> None:
+    lh = Lakehouse.open(tmp_path / "lh")
+    lh.append("observations", ag.run_pii(ag.RULE_BASELINE, COLS, T))
+    first = review.pending(lh)[0]["obs_id"]
+    with pytest.raises(ValueError):
+        review.decide(lh, first, "approve", " ")
+    row = review.decide(lh, first, "reject", "asmit", "not pii")
+    assert row["provenance"] == "human-approved" and json.loads(row["body_json"])["status"] == "rejected"
+    assert len(review.pending(lh)) == 1 and len(lh.arrow("observations")) == 3

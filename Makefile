@@ -15,7 +15,7 @@ else
   BOOT_PY := python3
 endif
 
-.PHONY: help setup setup-python warehouse check lint types test test-integration drift estate data-audit run ingest score web
+.PHONY: help setup setup-python warehouse check lint types test test-integration drift estate data-audit run ingest score score-e3 web
 
 help:
 	@echo "setup        build pinned Python envs and verify pinned Docker images (needs Docker running)"
@@ -76,6 +76,9 @@ run:
 
 ingest: warehouse
 	$(PY) -m workflows.ingest
+
+score-e3:
+	$(PY) -m estate.score.e3 --run $(RUN)
 
 score:
 	$(PY) -m estate.score.e1
