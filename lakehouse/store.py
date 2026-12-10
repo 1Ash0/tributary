@@ -118,6 +118,11 @@ ENTITY_KINDS = frozenset(
 )
 
 
+def key(e: dict[str, Any]) -> tuple[Any, ...]:
+    """Identity of an edge fact across versions."""
+    return (e["src_id"], e["dst_id"], e["kind"], e.get("transform_type"), e["provenance"])
+
+
 def stable_id(*parts: object) -> str:
     return hashlib.sha256("\x1f".join(str(p) for p in parts).encode("utf-8")).hexdigest()[:24]
 
@@ -185,7 +190,7 @@ class Lakehouse:
         e_rows = []
         for e in edges:
             row = {"valid_from": ts, "valid_to": None, "confidence": 1.0, "transform_type": None} | e | {"recorded_at": ts}
-            row["edge_id"] = row.get("edge_id") or stable_id(row["src_id"], row["dst_id"], row["kind"], row["provenance"])
+            row["edge_id"] = row.get("edge_id") or stable_id(*key(row))
             e_rows.append(row)
         n_rows = []
         for n in entities:
@@ -194,14 +199,48 @@ class Lakehouse:
             n_rows.append(row)
         return self.append("edges", e_rows), self.append("entities", n_rows)
 
-    def close_edges(
-        self, keys: Iterable[tuple[str, str, str, str]], valid_to: datetime, recorded_at: datetime | None = None
-    ) -> int:
-        """Record that edges (src, dst, kind, provenance) stopped being true at `valid_to` (appends, never edits)."""
+    def close_edges(self, keys: Iterable[tuple[Any, ...]], valid_to: datetime, recorded_at: datetime | None = None) -> int:
+        """Record that edges keyed by `key()` stopped being true at `valid_to` (appends, never edits)."""
         ts = recorded_at or now()
-        current = {(r["src_id"], r["dst_id"], r["kind"], r["provenance"]): r for r in self.current_edges(as_of=ts)}
+        current = {key(r): r for r in self.current_edges(as_of=ts)}
         rows = [current[k] | {"valid_to": valid_to, "recorded_at": ts} for k in keys if k in current]
         return self.append("edges", rows)
+
+    def sync(
+        self,
+        source: str,
+        edges: Iterable[dict[str, Any]] = (),
+        entities: Iterable[dict[str, Any]] = (),
+        recorded_at: datetime | None = None,
+    ) -> dict[str, int]:
+        """Make the current facts whose source_ref starts with `source` equal to the given set: append new or
+        changed facts, close (append valid_to) facts no longer present, leave unchanged facts alone. Idempotent:
+        a second identical sync appends nothing."""
+        ts = recorded_at or now()
+        edges, entities = list(edges), list(entities)
+        new_e = {key(e): e for e in edges}
+        if len(new_e) != len(edges):
+            raise ValueError(f"sync {source}: duplicate edge keys in input")
+        cur_e = {key(r): r for r in self.current_edges(as_of=ts) if str(r["source_ref"]).startswith(source)}
+
+        def changed(old: dict[str, Any], new: dict[str, Any]) -> bool:
+            return any(old.get(k) != v for k, v in new.items() if k not in ("valid_from", "recorded_at", "edge_id"))
+
+        add_e = [e for k, e in new_e.items() if k not in cur_e or changed(cur_e[k], e)]
+        gone_e = [k for k in cur_e if k not in new_e]
+        new_n = {(n["kind"], n["qualified_name"], n["provenance"]): n for n in entities}
+        if len(new_n) != len(entities):
+            raise ValueError(f"sync {source}: duplicate entity keys in input")
+        cur_n = {
+            (r["kind"], r["qualified_name"], r["provenance"]): r
+            for r in self.current_entities(as_of=ts)
+            if str(r["source_ref"]).startswith(source)
+        }
+        add_n = [n for k, n in new_n.items() if k not in cur_n or changed(cur_n[k], n)]
+        gone_n = [cur_n[k] | {"valid_to": ts, "recorded_at": ts} for k in cur_n if k not in new_n]
+        n_e, n_n = self.append_facts(add_e, add_n, recorded_at=ts)
+        closed = self.close_edges(gone_e, valid_to=ts, recorded_at=ts) + self.append("entities", gone_n)
+        return {"edges_added": n_e, "entities_added": n_n, "closed": closed}
 
     # ----------------------------------------------------------------- reads (DuckDB over Iceberg scans)
 
@@ -227,7 +266,7 @@ class Lakehouse:
         return self.query(
             """
             select * exclude (rn) from (
-                select *, row_number() over (partition by src_id, dst_id, kind, provenance
+                select *, row_number() over (partition by src_id, dst_id, kind, transform_type, provenance
                                              order by recorded_at desc, edge_id) as rn
                 from edges where recorded_at <= ?
             ) where rn = 1 and valid_from <= ? and (valid_to is null or valid_to > ?)
@@ -275,6 +314,20 @@ class Lakehouse:
             g=tbl,
         )
 
+    def current_entities(self, as_of: datetime | None = None) -> list[dict[str, Any]]:
+        as_of = as_of or now()
+        return self.query(
+            """
+            select * exclude (rn) from (
+                select *, row_number() over (partition by kind, qualified_name, provenance
+                                             order by recorded_at desc) as rn
+                from entities where recorded_at <= ?
+            ) where rn = 1 and valid_from <= ? and (valid_to is null or valid_to > ?)
+            """,
+            (as_of, as_of, as_of),
+            entities=self.arrow("entities"),
+        )
+
     def search(self, text: str, as_of: datetime | None = None, limit: int = 20) -> list[dict[str, Any]]:
         """Entities whose name or attributes contain `text` (case-insensitive), current as of `as_of` (G18)."""
         as_of = as_of or now()
@@ -284,7 +337,7 @@ class Lakehouse:
                 select *, row_number() over (partition by entity_id, provenance order by recorded_at desc) as rn
                 from entities where recorded_at <= ?
             ) where rn = 1 and (valid_to is null or valid_to > ?)
-              and (qualified_name ilike '%' || ? || '%' or attrs_json ilike '%' || ? || '%')
+              and (contains(lower(qualified_name), lower(?)) or contains(lower(attrs_json), lower(?)))
             order by length(qualified_name), qualified_name limit ?
             """,
             (as_of, as_of, text, text, limit),

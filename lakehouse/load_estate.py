@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from pathlib import Path
 
 from lakehouse.store import Lakehouse, dumps
 from lineage.crawl import crawl_schema
@@ -21,11 +22,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--root", default=None)
     args = ap.parse_args(argv)
     cfg = load_config()
-    lh = Lakehouse.open(None if args.root is None else __import__("pathlib").Path(args.root))
+    lh = Lakehouse.open(Path(args.root) if args.root else None)
     schema = crawl_schema(warehouse_dsn(cfg))
-    entities, edges = [], []
+    entities: list[dict[str, object]] = []
+    edges: list[dict[str, object]] = []
     for table, cols in schema.items():
-        ref = f"information_schema.columns:{table}"
+        ref = f"estate:information_schema.columns:{table}"
         entities.append({"kind": "dataset", "qualified_name": table, "provenance": "crawled", "source_ref": ref})
         for col, dtype in cols.items():
             entities.append(
@@ -56,7 +58,7 @@ def main(argv: list[str] | None = None) -> int:
                     "transform_type": e.type,
                     "confidence": e.confidence,
                     "provenance": e.provenance,
-                    "source_ref": f"sql:{job}",
+                    "source_ref": f"estate:sql:{job}",
                 }
             )
         for i in lin.indirect:
@@ -68,11 +70,10 @@ def main(argv: list[str] | None = None) -> int:
                     "transform_type": i.type,
                     "confidence": i.confidence,
                     "provenance": i.provenance,
-                    "source_ref": f"sql:{job}",
+                    "source_ref": f"estate:sql:{job}",
                 }
             )
-    n_e, n_n = lh.append_facts(edges=edges, entities=entities)
-    print(f"appended {n_e} edges and {n_n} entities to {lh.root}")
+    print(lh.sync("estate:", edges, entities), lh.root)
     return 0
 
 

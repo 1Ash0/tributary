@@ -40,7 +40,7 @@ def test_lineage_walk_and_provenance(lh: Lakehouse) -> None:
 def test_close_is_append_and_as_of_sees_the_past(lh: Lakehouse) -> None:
     lh.append_facts(edges=[edge("a", "b")], recorded_at=T0)
     t1 = T0 + timedelta(days=2)
-    assert lh.close_edges([("a", "b", "lineage_column", "parsed-sql")], valid_to=t1, recorded_at=t1) == 1
+    assert lh.close_edges([("a", "b", "lineage_column", None, "parsed-sql")], valid_to=t1, recorded_at=t1) == 1
     assert len(lh.arrow("edges")) == 2  # nothing rewritten
     assert lh.lineage("a", as_of=T0 + timedelta(days=1))
     assert not lh.lineage("a", as_of=t1 + timedelta(days=1))
@@ -57,3 +57,13 @@ def test_search_and_facts_for(lh: Lakehouse) -> None:
     f = lh.facts_for("mart.x.gmv", as_of=later)
     assert len(f["entities"]) == 1 and len(f["edges"]) == 1
     assert lh.search("gmv", as_of=T0 - timedelta(1)) == []
+
+
+def test_sync_is_idempotent_and_closes_missing(lh: Lakehouse) -> None:
+    ab, bc = edge("a", "b") | {"source_ref": "s:1"}, edge("b", "c") | {"source_ref": "s:1"}
+    assert lh.sync("s:", [ab, bc], recorded_at=T0)["edges_added"] == 2
+    assert lh.sync("s:", [ab, bc], recorded_at=T0 + timedelta(1)) == {"edges_added": 0, "entities_added": 0, "closed": 0}
+    r = lh.sync("s:", [ab], recorded_at=T0 + timedelta(2))
+    assert r["closed"] == 1
+    assert [x["node"] for x in lh.lineage("a", as_of=T0 + timedelta(3))] == ["b"]
+    assert [x["node"] for x in lh.lineage("a", as_of=T0 + timedelta(hours=36))] == ["b", "c"]

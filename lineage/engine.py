@@ -23,6 +23,7 @@ Statements handled: SELECT, CREATE TABLE AS, INSERT ... SELECT (target column li
 from __future__ import annotations
 
 from collections.abc import Iterable
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 
 import sqlglot
@@ -97,6 +98,15 @@ def construct_type(node: exp.Expr, stop: exp.Expr) -> str:
     return kind
 
 
+def iter_ancestors(node: exp.Expr, stop: exp.Expr) -> list[exp.Expr]:
+    out: list[exp.Expr] = []
+    cur: exp.Expr | None = node
+    while cur is not None and cur is not stop:
+        out.append(cur)
+        cur = cur.parent
+    return out
+
+
 def in_partition(node: exp.Expr, stop: exp.Expr) -> bool:
     """True if `node` sits in a window's PARTITION BY (a group_by indirect edge, not a value input)."""
     cur: exp.Expr | None = node
@@ -108,12 +118,12 @@ def in_partition(node: exp.Expr, stop: exp.Expr) -> bool:
     return False
 
 
-CATALOG: list[str] = []  # set per call by analyze(catalog=...); stripped from names
+CATALOG: ContextVar[str | None] = ContextVar("CATALOG", default=None)  # per call; stripped from names
 
 
 def table_name(t: exp.Table) -> str:
     parts = [p for p in (t.catalog, t.db, t.name) if p]
-    if CATALOG and len(parts) == 3 and parts[0] == CATALOG[0]:
+    if CATALOG.get() and len(parts) == 3 and parts[0] == CATALOG.get():
         parts = parts[1:]
     return ".".join(parts)
 
@@ -135,16 +145,26 @@ class Resolver:
     target: str
     warnings: list[str]
     memo: dict[tuple[int, str], set[tuple[str, str, float]]] = field(default_factory=dict)
+    owner: dict[int, Scope] = field(default_factory=dict)  # id(Select node) -> its scope, subqueries included
+    proj_filters: set[tuple[str, str, float]] = field(default_factory=set)  # filters inside scalar subqueries
+
+    def index(self, root: Scope) -> None:
+        for sc in root.traverse():
+            self.owner[id(sc.expression)] = sc
 
     def column_sources(self, scope: Scope, col: exp.Column) -> set[tuple[str, str, float]]:
-        """Base columns behind `col` in `scope`, each with the strongest construct met on the way."""
-        source = scope.sources.get(col.table)
-        if isinstance(source, exp.Table):
-            name = table_name(source)
-            conf = 1.0 if name in self.schema else 0.5
-            return {(f"{name}.{col.name}", "identity", conf)}
-        if isinstance(source, Scope):
-            return self.output_sources(source, col.name)
+        """Base columns behind `col`, resolved in the scope of its own SELECT, then outward (correlated
+        references), each with the strongest construct met on the way."""
+        sc: Scope | None = self.owner.get(id(col.find_ancestor(exp.Select)), scope)
+        while sc is not None:
+            source = sc.sources.get(col.table)
+            if isinstance(source, exp.Table):
+                name = table_name(source)
+                conf = 1.0 if name in self.schema else 0.5
+                return {(f"{name}.{col.name}", "identity", conf)}
+            if isinstance(source, Scope):
+                return self.output_sources(source, col.name)
+            sc = sc.parent
         self.warnings.append(f"unresolved column {col.sql()}")
         return set()
 
@@ -164,6 +184,14 @@ class Resolver:
                     continue
                 for c in proj.find_all(exp.Column):
                     if in_partition(c, proj):
+                        continue
+                    inner = c.find_ancestor(exp.Select)
+                    if (
+                        inner is not None
+                        and inner is not expr
+                        and not any(a in selects(inner) for a in iter_ancestors(c, inner))
+                    ):  # WHERE/JOIN of a scalar subquery: shapes rows, carries no value
+                        self.proj_filters |= {(s, "filter", cf) for s, _, cf in self.column_sources(scope, c)}
                         continue
                     here = construct_type(c, proj)
                     for src, kind, conf in self.column_sources(scope, c):
@@ -235,6 +263,7 @@ def from_select(select: exp.Expr, target: str, schema: Schema, out_names: list[s
     if scope is None:
         raise Unsupported("no query scope")
     r = Resolver(schema, target, lin.warnings)
+    r.index(scope)
     first = (
         select
         if isinstance(select, exp.Select)
@@ -249,8 +278,24 @@ def from_select(select: exp.Expr, target: str, schema: Schema, out_names: list[s
             lin.warnings.append("unexpanded SELECT * (schema missing a source table)")
         for src, kind, conf in r.output_sources(scope, name):
             lin.edges.add(Edge(src, f"{target}.{dst}", kind, conf))
-    for src, kind, conf in r.indirect(scope):
+    for src, kind, conf in r.indirect(scope) | r.proj_filters:
         lin.indirect.add(IndirectEdge(src, target, kind, conf))
+    return collapse(lin)
+
+
+def collapse(lin: Lineage) -> Lineage:
+    """One edge per (src, dst): the strongest type and the lowest confidence over every path."""
+    best: dict[tuple[str, str], Edge] = {}
+    for e in lin.edges:
+        b = best.get((e.src, e.dst))
+        best[(e.src, e.dst)] = (
+            e if b is None else Edge(e.src, e.dst, stronger(b.type, e.type), min(b.confidence, e.confidence))
+        )
+    ind: dict[tuple[str, str, str], IndirectEdge] = {}
+    for i in lin.indirect:
+        j = ind.get((i.src, i.dst_dataset, i.type))
+        ind[(i.src, i.dst_dataset, i.type)] = i if j is None or i.confidence < j.confidence else j
+    lin.edges, lin.indirect = set(best.values()), set(ind.values())
     return lin
 
 
@@ -260,7 +305,7 @@ def analyze(
     """Column lineage of one statement. `target` names the output for a bare SELECT (e.g. a dbt model). `catalog`
     is the database name to strip from three-part names (e.g. "estate"), so outputs read schema.table."""
     schema = schema or {}
-    CATALOG[:] = [catalog] if catalog else []
+    CATALOG.set(catalog)
     tree = qualified(sql, schema, dialect, catalog)
     if isinstance(tree, (exp.Select, exp.SetOperation)):
         if not target:

@@ -98,3 +98,17 @@ def test_partition_inside_cte_resolves_in_its_own_scope() -> None:
     lin = analyze(sql, "out", S)
     assert not lin.warnings
     assert ("t.a", "group_by") in indirect(lin)
+
+
+def test_subqueries_resolve_in_their_own_scope() -> None:
+    lin = analyze("select a from t where exists (select 1 from u where u.k = t.a and u.v = 'y')", "out", S)
+    assert not lin.warnings and {("u.k", "filter"), ("u.v", "filter"), ("t.a", "filter")} <= indirect(lin)
+    lin = analyze("select a from t where a in (select k from u)", "out", S)
+    assert not lin.warnings and ("u.k", "filter") in indirect(lin)
+
+
+def test_scalar_subquery_value_and_correlation() -> None:
+    lin = analyze("select a, (select max(v) from u where u.k = t.a) as m from t", "out", S)
+    assert not lin.warnings
+    assert edges(lin) == {("t.a", "out.a", "identity"), ("u.v", "out.m", "aggregation")}
+    assert {("u.k", "filter"), ("t.a", "filter")} <= indirect(lin)
