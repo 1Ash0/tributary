@@ -64,3 +64,18 @@ def test_card_parser_flags_missing_and_pending() -> None:
 def test_estate_cards_are_complete(card: str) -> None:
     root = Path(__file__).resolve().parents[2]
     assert card_problems((root / card).read_text(encoding="utf-8"), card) == []
+
+
+def test_drift_ignores_differently_shaped_metrics() -> None:
+    from estate.checks.data_audit import drift
+
+    def report(nulls: int) -> dict[str, Any]:
+        return {
+            "gates": [
+                {"gate": "DQ3", "metrics": {"raw.t": {"c": {"nulls": nulls}}, "pii.p": {"null_or_empty": {"k": 0}}}},
+                {"gate": "DQ6", "metrics": {"raw.t": {"rows": 5}}},
+            ]
+        }
+
+    assert drift(report(1), report(1)) == ["no drift"]
+    assert drift(report(1), report(2)) == ["raw.t.c: nulls 1 -> 2"]

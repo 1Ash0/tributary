@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -20,5 +21,9 @@ def path_of(cfg: Config, key: str) -> Path:
 
 
 def warehouse_dsn(cfg: Config) -> str:
+    """Connection string for the warehouse. Inside the Airflow container ESTATE_PG_HOST / ESTATE_PG_PORT point at
+    the compose service instead of the host port (the same variables dbt's profiles.yml reads)."""
     w = cfg["warehouse"]
-    return f"host={w['host']} port={w['port']} dbname={w['dbname']} user={w['user']}"
+    host = os.environ.get("ESTATE_PG_HOST", w["host"])
+    port = os.environ.get("ESTATE_PG_PORT", w["port"])
+    return f"host={host} port={port} dbname={w['dbname']} user={w['user']}"

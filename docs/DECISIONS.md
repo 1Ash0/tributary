@@ -249,3 +249,16 @@ Decision:
 3. DQ8 does not rerun PII injection, so `pii.*` columns are not DQ8 expectations; DQ2 and DQ11 verify them.
 Result: second full sweep PASS (50 source columns, 0 missing, 0 false edges). DATA.md §3.2 should list `group_by` (done in the same change).
 Consequences: annotation guidelines (T1) must include group_by edges; the question bank can ask about them.
+
+## ADR-018: Airflow in Docker for the Estate (M1 slice 5)
+Date: 2026-12-11
+Status: accepted 2026-12-11
+Decision:
+1. **Image** `tributary-airflow:m1`, built FROM the pinned base digest. It adds Faker 40.63.0 to Airflow's env (no dependencies on Linux) and dbt in its own venv from `docs/pins/dbt-env.txt`, so the 144 verified Airflow pins are untouched. `.dockerignore` admits only the dbt pin file.
+2. **Runtime:** `airflow standalone`, LocalExecutor, metadata in a separate `airflow` database on the warehouse server, 3 GB memory cap, UI on 127.0.0.1:8080 only. Mounts: Dags and code read-only, raw files read-only, `datasets/` for events and outputs. **truth/ is never mounted** (rule 6).
+3. **Capture:** OpenLineage file transport, appending raw events unchanged to `datasets/events/openlineage.jsonl` (rule 4), namespace `tributary`.
+4. **Same code, same data:** Dag tasks call `estate.airflow_support`, which reuses `estate.pii.generate`, `estate.sql` and dbt; the first run's PII hashes equal `make estate`'s.
+5. **Choices against the M0 spec, dated in pipelines.yaml or here:** `estate_ingest` is manual (was `@once`, which double-ran with make run's trigger); the black-box PII task uses SQLAlchemy without pandas (pandas adds no lineage behaviour and a large download); `copy_raw` uses server-side COPY from a read-only mount in the warehouse container; the approval task resolves to Reject after 5 minutes with no human, never to Approve.
+6. PII tables are created once and then truncated and refilled, because dbt views depend on them.
+7. `make run` (tools/run_estate.py) starts services, waits for all Dags to parse without import errors, unpauses, triggers ingest, waits for one finished run of each Dag, and writes `results/runs/<stamp>_<commit>.json`.
+Consequences: a full run takes about 7 minutes, 5 of them the approval timeout.

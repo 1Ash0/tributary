@@ -40,7 +40,11 @@ def source_ids(conn: psycopg.Connection[Any], table: dict[str, Any]) -> list[str
 
 
 def write_table(
-    conn: psycopg.Connection[Any], table: dict[str, Any], rows: list[dict[str, str]], gen: dict[str, Any]
+    conn: psycopg.Connection[Any],
+    table: dict[str, Any],
+    rows: list[dict[str, str]],
+    gen: dict[str, Any],
+    written_by: str = "make-estate",
 ) -> str:
     cols = column_names(table)
     digest = rows_sha256(rows, cols)
@@ -54,16 +58,19 @@ def write_table(
             " rows bigint not null, content_sha256 text not null, faker_version text not null, locale text not null,"
             " seed bigint not null, written_by text not null, injected_at timestamptz not null default now())"
         )
-        cur.execute(sql.SQL("drop table if exists {}").format(ident))
+        # Create once, then truncate and refill: dropping would break the dbt views built on this table.
         defs = sql.SQL(", ").join(sql.SQL("{} text not null").format(sql.Identifier(c)) for c in cols)
-        cur.execute(sql.SQL("create table {} ({}, primary key ({}))").format(ident, defs, sql.Identifier(cols[0])))
+        cur.execute(
+            sql.SQL("create table if not exists {} ({}, primary key ({}))").format(ident, defs, sql.Identifier(cols[0]))
+        )
+        cur.execute(sql.SQL("truncate {}").format(ident))
         with cur.copy(sql.SQL("copy {} ({}) from stdin").format(ident, sql.SQL(", ").join(map(sql.Identifier, cols)))) as cp:
             for r in rows:
                 cp.write_row([r[c] for c in cols])
         cur.execute(
             "insert into pii._injection_log (table_name, rows, content_sha256, faker_version, locale, seed, written_by)"
             " values (%s, %s, %s, %s, %s, %s, %s)",
-            (table["name"], len(rows), digest, gen["version"], gen["locale"], gen["seed"], "make-estate"),
+            (table["name"], len(rows), digest, gen["version"], gen["locale"], gen["seed"], written_by),
         )
     return digest
 

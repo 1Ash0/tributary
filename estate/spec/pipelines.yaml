@@ -20,7 +20,7 @@ ol_coverage_tags:
   llm-task:                 "task that calls a local model; the Common AI operators had no OpenLineage code at repo HEAD on 2026-11-29"
 dags:
   - id: estate_ingest
-    schedule: "@once"
+    schedule: manual        # 2026-12-11 slice 5: was "@once", which ran on unpause AND on make run's trigger (two runs)
     tasks:
       - {id: verify_checksums,  operator: BashOperator,              ol_coverage: bash,
          inputs: [file:raw/olist/*.csv], outputs: [],

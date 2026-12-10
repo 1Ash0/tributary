@@ -32,6 +32,7 @@ from psycopg import sql
 
 from estate.checks.determinism import COVERS, PENDING, fingerprint_in_subprocess
 from estate.checks.manifest_validity import validate_manifest
+from estate.checks.annotation import dq12_problems
 from estate.checks.perturbation import run_dq8
 from estate.generator.manifest import build_manifest, spec_sha256
 from estate.load.raw import file_sha256
@@ -454,6 +455,14 @@ def dq11(ctx: Context) -> GateResult:
     return r
 
 
+# --------------------------------------------------------------------------- DQ12 annotation quality
+
+
+def dq12(ctx: Context) -> GateResult:
+    problems, metrics = dq12_problems()
+    return GateResult("DQ12", "fail" if problems else "pass", problems, metrics)
+
+
 GATES: dict[str, Callable[[Context], GateResult]] = {
     "DQ1": dq1,
     "DQ2": dq2,
@@ -464,6 +473,7 @@ GATES: dict[str, Callable[[Context], GateResult]] = {
     "DQ7": dq7,
     "DQ8": dq8,
     "DQ11": dq11,
+    "DQ12": dq12,
 }
 NEEDS_WAREHOUSE = {"DQ2", "DQ3", "DQ4", "DQ5", "DQ6", "DQ8", "DQ11"}
 
@@ -490,7 +500,10 @@ def drift(previous: dict[str, Any] | None, current: dict[str, Any]) -> list[str]
     for table, cols in cur.get("DQ3", {}).items():
         for c, s in cols.items():
             old = prev.get("DQ3", {}).get(table, {}).get(c)
-            if old and old["nulls"] != s["nulls"]:
+            # Raw columns carry {"nulls", ...}; PII tables carry {"null_or_empty": {...}} (checked by DQ3 itself).
+            if not (isinstance(old, dict) and isinstance(s, dict) and "nulls" in old and "nulls" in s):
+                continue
+            if old["nulls"] != s["nulls"]:
                 out.append(f"{table}.{c}: nulls {old['nulls']} -> {s['nulls']}")
     return out or ["no drift"]
 

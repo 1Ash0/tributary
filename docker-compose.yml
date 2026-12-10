@@ -1,6 +1,7 @@
 # Local services for the Estate (STACK.md). Images are pinned by tag and digest (ADR-002, docs/pins/images.txt).
 # Postgres listens on 127.0.0.1 only and uses trust auth, so there is no password to keep secret (rule 10).
-# Airflow joins this file in M1 slice 5.
+# Airflow (M1 slice 5, ADR-018) runs `airflow standalone` with LocalExecutor; its metadata lives in a separate
+# database `airflow` on the same server. It never mounts truth/ (rule 6).
 name: tributary
 services:
   warehouse:
@@ -13,11 +14,48 @@ services:
       - "127.0.0.1:54329:5432"
     volumes:
       - warehouse-data:/var/lib/postgresql/data
+      - ./raw/olist:/srv/raw/olist:ro        # server-side COPY in estate_ingest.copy_raw
     mem_limit: 768m
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U estate -d estate"]
       interval: 2s
       timeout: 3s
       retries: 30
+  airflow:
+    build:
+      context: .
+      dockerfile: docker/airflow/Dockerfile
+    image: tributary-airflow:m1
+    command: standalone
+    depends_on:
+      warehouse:
+        condition: service_healthy
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg://estate@warehouse:5432/airflow
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+      AIRFLOW__CORE__PARALLELISM: "4"
+      AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+      AIRFLOW_CONN_ESTATE: postgres://estate@warehouse:5432/estate
+      AIRFLOW__OPENLINEAGE__NAMESPACE: tributary
+      AIRFLOW__OPENLINEAGE__TRANSPORT: '{"type": "file", "log_file_path": "/opt/tributary/datasets/events/openlineage.jsonl", "append": true}'
+      ESTATE_DSN: host=warehouse port=5432 dbname=estate user=estate
+      ESTATE_SQLALCHEMY_URL: postgresql+psycopg://estate@warehouse:5432/estate
+      ESTATE_PG_HOST: warehouse
+      ESTATE_PG_PORT: "5432"
+      DBT_TARGET_PATH: /tmp/dbt-target
+      DBT_LOG_PATH: /tmp/dbt-logs
+      PYTHONPATH: /opt/tributary
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags:ro
+      - ./estate:/opt/tributary/estate:ro
+      - ./tools:/opt/tributary/tools:ro
+      - ./tributary.toml:/opt/tributary/tributary.toml:ro
+      - ./raw/olist:/opt/tributary/raw/olist:ro
+      - ./datasets:/opt/tributary/datasets       # OpenLineage events and task output files (gitignored)
+    ports:
+      - "127.0.0.1:8080:8080"
+    mem_limit: 3g
 volumes:
   warehouse-data:

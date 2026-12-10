@@ -25,7 +25,9 @@ help:
 	@echo "estate       build the Estate without Airflow: raw load, PII, dbt, task SQL, truth manifest"
 	@echo "data-audit   every DQ gate; fails while any gate fails or is not built (DQ1-DQ7 built)"
 	@echo "test-integration  tests that need Docker and raw/olist"
-	@echo "run score web: not built yet (M1/M6)"
+	@echo "run          run every Estate Dag on Airflow (Docker) and capture OpenLineage events"
+	@echo "score        E1 scoring of captured lineage; refuses until docs/experiments/E1_lineage_accuracy.md is registered"
+	@echo "web: not built yet (M6)"
 
 setup:
 	$(BOOT_PY) -m tools.setup_env
@@ -69,6 +71,12 @@ estate: warehouse
 data-audit: warehouse
 	$(PY) -m estate.checks.data_audit
 
-run score web:
-	@echo "make $@: not built yet; see docs/ROADMAP.md (M1 builds run and score; M6 builds web)" >&2
+run:
+	$(PY) -m tools.run_estate
+
+score:
+	$(PY) -m estate.score.e1
+
+web:
+	@echo "make $@: not built yet; see docs/ROADMAP.md (M6 builds web)" >&2
 	@exit 1

@@ -26,3 +26,8 @@ addopts = "-ra --strict-markers"
 markers = [
   "docker: needs a running Docker daemon (excluded from make check)",
 ]
+
+[[tool.mypy.overrides]]
+# Airflow runs only in its Docker image (ADR-002); the core env does not install it.
+module = ["airflow", "airflow.*"]
+ignore_missing_imports = true
