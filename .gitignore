@@ -1,0 +1,12 @@
+# Never commit data, environments, or secrets (CLAUDE.md rules 4 and 10; ADR-007 Olist license)
+raw/
+datasets/
+truth/
+results/
+.venvs/
+.env
+.env.*
+*.key
+__pycache__/
+*.pyc
+target/

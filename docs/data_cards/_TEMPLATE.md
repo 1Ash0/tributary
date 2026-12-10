@@ -1,0 +1,13 @@
+# Data card: <name>
+- Source URL:
+- License / terms (quote the clause that permits this use):
+- Retrieved on:
+- Version / commit:
+- sha256 of raw files:
+- Tier:
+- Schema (table, column, type, key, nullable):
+- Row counts:
+- Null-rate bounds:
+- Known biases and gaps:
+- Allowed uses:
+- Forbidden uses:

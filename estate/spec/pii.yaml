@@ -1,0 +1,36 @@
+# estate/spec/pii.yaml  (DRAFT, M0)
+# Synthetic PII injected with Faker (docs/data_cards/faker.md). No real personal data is ever used (CLAUDE.md rule 10).
+# The raw layer stays untouched: injection writes NEW tables in schema `pii`, keyed by the original ids.
+generator:
+  library: Faker
+  version: "40.63.0"            # pinned in docs/pins/core-env.txt; seeded output can change across versions (DQ11)
+  locale: pt_BR                 # spec choice: matches the Brazilian setting; names are fictional
+  seed: 20260101                # fixed; recorded in the truth manifest
+  one_value_per_id: true        # same id always gets the same values for a given seed
+tables:
+  - name: pii.customer_contacts
+    key: customer_id            # one row per raw.customers.customer_id (99,441 rows)
+    source_keys: raw.customers.customer_id
+    columns:
+      - {name: full_name,      faker: name,            pii: true, kind: person_name,   origin: synthetic}
+      - {name: email,          faker: email,           pii: true, kind: email,         origin: synthetic, unique: true}
+      - {name: phone,          faker: phone_number,    pii: true, kind: phone,         origin: synthetic}
+      - {name: street_address, faker: street_address,  pii: true, kind: postal_address, origin: synthetic}
+  - name: pii.seller_contacts
+    key: seller_id              # one row per raw.sellers.seller_id (3,095 rows)
+    source_keys: raw.sellers.seller_id
+    columns:
+      - {name: company_name,   faker: company,         pii: false, kind: business_name, origin: synthetic}
+      - {name: contact_email,  faker: company_email,   pii: true,  kind: email,         origin: synthetic, unique: true}
+      - {name: contact_phone,  faker: phone_number,    pii: true,  kind: phone,         origin: synthetic}
+      - {name: street_address, faker: street_address,  pii: true,  kind: postal_address, origin: synthetic}
+real_columns_treated_as_sensitive:    # real columns that are quasi-identifiers; flagged, not synthetic
+  - {column: raw.customers.customer_zip_code_prefix, pii: false, note: "coarse (first 5 digits); location only"}
+  - {column: raw.order_reviews.review_comment_message, pii: true, origin: real, kind: free_text, note: "real free text; not scanned for personal data; never printed or sent to hosted models"}
+  - {column: raw.order_reviews.review_comment_title,   pii: true, origin: real, kind: free_text}
+propagation_policy:                   # which transformation types carry PII to the output column
+  carries: [identity, transformation, conditional, window, join]
+  stops: [aggregation]                # an aggregate such as count(*) over customers does not carry the email value
+  note: "max(email) or min(email) is treated as 'aggregation' but still reveals a value; the spec lists such cases explicitly in models.yaml under pii_override"
+perturbation_sample:                  # for DQ8 (truth by perturbation)
+  - {source: pii.customer_contacts.email, expected_downstream: [stg.customers.email, mart.dim_customers.email, mart.customer_contact_list.email]}

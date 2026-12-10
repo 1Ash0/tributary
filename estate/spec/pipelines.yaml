@@ -1,0 +1,91 @@
+# estate/spec/pipelines.yaml  (DRAFT, M0)
+# Airflow Dags and tasks. Each task has declared true inputs/outputs (truth) and an `ol_coverage` hypothesis
+# about what the OpenLineage provider will extract. Coverage tags are HYPOTHESES to be checked by running (not truth).
+# Source for the hypotheses: provider docs read 2026-11-29 (docs/PRIOR_ART.md, "Airflow OpenLineage provider").
+spec_version: 0
+airflow: {version: "3.4.0", provider_openlineage: "2.21.0", runtime: docker}   # native Windows unsupported; see ADR-002
+ol_coverage_tags:
+  sql-operator-supported:   "SQL operator using a supported hook (Postgres via PostgresHook is listed as supported)"
+  sql-operator-unsupported: "SQL operator whose hook has no OpenLineage support; expect empty inputs/outputs"
+  python-black-box:         "PythonOperator or @task using libraries directly (pandas, SQLAlchemy, psycopg); documented as non-extractable"
+  python-with-hook-lineage: "Python task whose callable runs through a supported hook, so hook-level lineage can be captured"
+  bash:                     "BashOperator; provider ships a BashExtractor"
+  dbt:                      "dbt invoked from Bash or a dbt operator; coverage to be measured, not assumed"
+  dynamic-mapped:           "dynamic task mapping; one lineage record per mapped instance, to be verified"
+  asset-triggered:          "scheduled by Asset events; inlets/outlets appear in the airflow run facet"
+  custom-operator:          "operator class written for the Estate (subclass of BaseOperator) with no OpenLineage methods; expected to be invisible to lineage. Common in the one real corpus mined (Cal-ITP)"
+  multi-statement-sql:      "one SQL operator task running several statements; observed to mis-attribute column lineage across outputs"
+  parameterized-insert:     "hook-based INSERT with bound parameters; observed to report no output dataset"
+  human-approval:           "human-in-the-loop approval task"
+  llm-task:                 "task that calls a local model; the Common AI operators had no OpenLineage code at repo HEAD on 2026-11-29"
+dags:
+  - id: estate_ingest
+    schedule: "@once"
+    tasks:
+      - {id: verify_checksums,  operator: BashOperator,              ol_coverage: bash,
+         inputs: [file:raw/olist/*.csv], outputs: [],
+         note: "sha256 check against sources.yaml"}
+      - {id: create_raw_tables, operator: SQLExecuteQueryOperator,   ol_coverage: sql-operator-supported,
+         inputs: [], outputs: [raw.customers, raw.geolocation, raw.order_items, raw.order_payments, raw.order_reviews, raw.orders, raw.products, raw.sellers, raw.category_translation]}
+      - {id: copy_raw,          operator: SQLExecuteQueryOperator,   ol_coverage: sql-operator-supported,
+         inputs: [file:raw/olist/*.csv], outputs: [raw.customers, raw.geolocation, raw.order_items, raw.order_payments, raw.order_reviews, raw.orders, raw.products, raw.sellers, raw.category_translation],
+         note: "COPY from a mounted path; file inputs are truth but the provider may not report them"}
+    edges: [verify_checksums>>create_raw_tables, create_raw_tables>>copy_raw]
+  - id: estate_pii_injection
+    schedule: asset:raw_loaded
+    tasks:
+      - {id: inject_customers,  operator: "@task (pandas + Faker + SQLAlchemy)", ol_coverage: python-black-box,
+         inputs: [raw.customers], outputs: [pii.customer_contacts],
+         note: "deliberate black box: reads and writes with libraries, not hooks"}
+      - {id: inject_sellers,    operator: "@task (PostgresHook + Faker)",         ol_coverage: python-with-hook-lineage,
+         inputs: [raw.sellers], outputs: [pii.seller_contacts],
+         note: "same job as above but through PostgresHook, to measure hook-level lineage separately"}
+  - id: estate_dbt_build
+    schedule: [asset:pii_customers_ready, asset:pii_sellers_ready]   # waits for BOTH (fix 2026-12-11; was pii_ready from inject_sellers only)
+    tasks:
+      - {id: dbt_build_staging, operator: BashOperator, ol_coverage: dbt,
+         inputs: [raw.orders, raw.order_items, raw.order_payments, raw.order_reviews, raw.products, raw.category_translation, raw.customers, raw.sellers, pii.customer_contacts, pii.seller_contacts],
+         outputs: [stg.orders, stg.order_items, stg.payments, stg.reviews, stg.products, stg.category_translation, stg.customers, stg.sellers]}
+      - {id: dbt_build_marts,   operator: BashOperator, ol_coverage: dbt,
+         inputs: [stg.orders, stg.order_items, stg.payments, stg.reviews, stg.products, stg.category_translation, stg.customers, stg.sellers],
+         outputs: [mart.dim_customers, mart.fct_order_items, mart.fct_orders, mart.customer_orders, mart.seller_performance, mart.customer_contact_list, mart.monthly_kpis]}
+    edges: [dbt_build_staging>>dbt_build_marts]
+  - id: estate_category_merge
+    schedule: asset:marts_ready
+    tasks:
+      - {id: merge_category_daily, operator: SQLExecuteQueryOperator, ol_coverage: sql-operator-supported,
+         inputs: [mart.fct_order_items, mart.fct_orders], outputs: [mart.category_daily],
+         note: "uses a Postgres MERGE statement; annotation edge case"}
+      - {id: snapshot_kpis, operator: SQLExecuteQueryOperator, ol_coverage: multi-statement-sql,
+         inputs: [mart.monthly_kpis], outputs: [mart.kpi_snapshot],
+         note: "one task with a LIST of statements (drop, create, insert-select). The M0 smoke run showed the provider attaching a column-lineage facet to a second output; this task is the Estate's recurring test for that"}
+      - {id: log_row_counts, operator: "@task (PostgresHook, parameterized INSERT)", ol_coverage: parameterized-insert,
+         inputs: [mart.monthly_kpis], outputs: [ops.row_count_log],
+         note: "D7 2026-12-11: own table, so the snapshot task's DROP cannot erase it. Writes rows with INSERT ... VALUES (%s,%s); the smoke run reported no output dataset for such statements"}
+  - id: estate_state_reports
+    schedule: asset:marts_ready
+    tasks:
+      - {id: list_states,   operator: "@task",                       ol_coverage: python-black-box, inputs: [mart.seller_performance], outputs: []}
+      - {id: report_state,  operator: "@task.expand over states",    ol_coverage: dynamic-mapped,   inputs: [mart.seller_performance], outputs: [file:out/state_report_<state>.csv],
+         note: "one mapped instance per seller_state"}
+      - {id: write_state_manifest, operator: "KpiManifestOperator (custom BaseOperator subclass)", ol_coverage: custom-operator,
+         inputs: [mart.seller_performance], outputs: [file:out/state_manifest.json],
+         note: "reads a mart through its own connection code and writes a file; no OpenLineage methods, so lineage should report nothing. Chosen because 41 of the operator classes in the mined real corpus are custom"}
+    edges: [list_states>>report_state, report_state>>write_state_manifest]
+  - id: estate_review_approval
+    schedule: asset:marts_ready
+    tasks:
+      - {id: draft_kpi_summary,    operator: "@task",                           ol_coverage: python-black-box, inputs: [mart.monthly_kpis], outputs: [file:out/kpi_summary_draft.md]}
+      - {id: approve_kpi_summary,  operator: "ApprovalOperator (airflow.providers.standard.operators.hitl; name seen in the 3.4.0 example Dags, behaviour still to be tested)", ol_coverage: human-approval, inputs: [file:out/kpi_summary_draft.md], outputs: []}
+    edges: [draft_kpi_summary>>approve_kpi_summary]
+  - id: estate_llm_descriptions
+    schedule: asset:marts_ready
+    tasks:
+      - {id: describe_columns,  operator: "@task calling a local Ollama model", ol_coverage: llm-task,
+         inputs: [mart.fct_orders, mart.seller_performance], outputs: [file:out/column_descriptions.json],
+         note: "model chosen in M3; before then a stub that returns fixed text"}
+assets:           # Asset-triggered scheduling chain
+  - {name: raw_loaded,   produced_by: estate_ingest.copy_raw}
+  - {name: pii_customers_ready, produced_by: estate_pii_injection.inject_customers}
+  - {name: pii_sellers_ready,   produced_by: estate_pii_injection.inject_sellers}
+  - {name: marts_ready,  produced_by: estate_dbt_build.dbt_build_marts}

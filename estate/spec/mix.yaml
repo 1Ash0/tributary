@@ -1,0 +1,42 @@
+# estate/spec/mix.yaml  (DRAFT, M0)
+# Target operator mix for the generated Estate (DATA.md 3.1: weighted from real corpora).
+# Honest status: NO real corpus has been mined yet. The weights below are placeholders derived from the pipelines in
+# pipelines.yaml; they must be replaced by counts from data/corpus/operator_mix.json once that is built.
+spec_version: 0
+status: informed_by_two_corpora   # two corpora mined; they disagree, so weights are a design choice, not a measurement
+source_of_weights: none_yet
+required_by_architecture: [SQL operators, dbt, "PythonOperator/@task with pandas", Bash, dynamic task mapping, Asset-triggered Dags, "one human-approval step", "one LLM task using a local model"]
+current_counts_from_pipelines_yaml:
+  SQLExecuteQueryOperator: 4
+  BashOperator: 3
+  python_task: 7          # includes the dynamic-mapped task, the llm task, the pandas black box and the parameterized-insert task
+  approval_operator: 1
+observed_in_real_corpus:
+  - source: "cal-itp/data-infra airflow/ (AGPL-3.0, pointer-only), commit 987ba6e7aeef92f72c9361e908b0e0b7c85ea391, 2026-11-25"
+    artifact: data/corpus/operator_mix_calitp.json
+    method: "Python ast over 132 files in airflow/; static call sites, not runtime tasks; aliases and indirect construction are missed"
+    dag_defining_files: 42          # 52 DAG(...) calls and 4 @dag decorators
+    stock_operators: {BashOperator: 1, DummyOperator: 1, LatestOnlyOperator: 10}
+    custom_operator_classes: 41      # subclasses of BaseOperator; 38 distinct custom operator names are instantiated
+    task_decorators: {task: 5, "task.branch": 1}
+    dynamic_mapping_calls: 36        # expand/partial
+    asset_or_dataset_uses: 1
+    sql_execute_query_operator: 0    # no stock SQL operators at all
+    reading: "This one agency's Dags are built almost entirely from its own operator classes. Stock SQL and PythonOperator usage, which the Estate currently leans on, is nearly absent here. One organisation, BigQuery and GCS, so not representative; but it shows custom operators can dominate real Airflow code, and a custom operator without OpenLineage methods is invisible to lineage."
+  - source: "apache/airflow 3.4.0 example_dags + provider system tests (Apache-2.0), commit 619a787ac81e8b7c8a9102fc78e3f0b00625d04e"
+    artifact: data/corpus/operator_mix_airflow_examples.json
+    method: "same AST method; static call sites; includes provider system tests"
+    dag_defining_files: 513
+    stock_operators: {BashOperator: 174, EmptyOperator: 81, SQLExecuteQueryOperator: 64, PythonOperator: 59, TriggerDagRunOperator: 6, ShortCircuitOperator: 5, HITLOperator: 4, ApprovalOperator: 2}
+    task_decorators: {task: 526, "task.bash": 11, "task.branch": 7}
+    dynamic_mapping_calls: 33
+    asset_or_dataset_uses: 72
+    custom_operator_classes: 19
+    cloud_provider_share_of_call_sites: 0.48
+    reading: "Demo and test code: heavy on cloud provider operators (about 48%), many Bash and SQL operators, @task far more common than PythonOperator. The two corpora disagree sharply (Cal-ITP: custom operators; Airflow examples: stock cloud operators), so no single mix is representative. Plan: keep the Estate's mix as a stated design choice that covers each class, and report results per task class rather than claiming a realistic proportion."
+implication_for_estate: "Add custom operators (see custom-operator tag in pipelines.yaml) and raise dynamic mapping above a single task. Do not set the final weights from this one corpus; wait for the Airflow examples and, if cloned, bigquery-etl dags.yaml."
+candidate_real_sources:
+  - {source: "Apache Airflow example Dags (3.4.0)",  status: "retrieved and mined 2026-11-30; see observed_in_real_corpus", bias: "demo-like; over-represents provider showcases"}
+  - {source: "cal-itp/data-infra airflow/ (AGPL-3.0)", status: "cloned (shallow) and mined 2026-11-29; see observed_in_real_corpus", bias: "one transit agency; BigQuery"}
+  - {source: "mozilla/bigquery-etl dags.yaml (MPL-2.0)", status: "card drafted, not cloned", bias: "DAGs are generated from YAML, so operator mix reflects the generator"}
+rule: "Do not claim the Estate 'looks like real pipelines' until the weights come from a mined corpus."

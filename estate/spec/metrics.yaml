@@ -1,0 +1,49 @@
+# estate/spec/metrics.yaml  (DRAFT, M0)
+# Metric and glossary definitions are written as SQL and stored in truth (DATA.md section 3.1).
+# Several definitions below are CHOICES the data forces on us; each carries a `decision` note so a reader can disagree.
+spec_version: 0
+metrics:
+  - id: gmv
+    name: Gross merchandise value
+    owner_model: mart.monthly_kpis.gmv
+    sql: |
+      select sum(items_value) from mart.fct_orders where counts_for_gmv = 1
+    columns: [mart.fct_orders.items_value, mart.fct_orders.counts_for_gmv]
+    decision: "Item prices only (freight excluded); orders with status canceled or unavailable are excluded. Other statuses (created, approved, processing, shipped, invoiced, delivered) count."
+  - id: aov
+    name: Average order value
+    owner_model: mart.monthly_kpis.aov
+    sql: |
+      select sum(items_value) / nullif(count(*), 0) from mart.fct_orders where counts_for_gmv = 1 and item_count > 0
+    columns: [mart.fct_orders.items_value, mart.fct_orders.order_id, mart.fct_orders.counts_for_gmv, mart.fct_orders.item_count]
+    decision: "Denominator is orders that count for GMV and have at least one item (775 orders have no items, so they are excluded to keep AOV from being dragged down by empty orders)."
+  - id: late_delivery_rate
+    name: Late delivery rate
+    owner_model: mart.monthly_kpis.late_delivery_rate
+    sql: |
+      select avg(is_late::numeric) from mart.fct_orders where delivered_customer_ts is not null and counts_for_gmv = 1
+    columns: [mart.fct_orders.is_late, mart.fct_orders.delivered_customer_ts, mart.fct_orders.counts_for_gmv]
+    decision: "Share of counted orders (counts_for_gmv = 1) with a recorded delivery date that arrived after the estimated DATE (D1). Undelivered orders are excluded, not counted as late. D2 2026-12-11: the 6 canceled orders that have a delivery date are excluded. The 8 'delivered' orders with no delivery date are excluded (known quirk in sources.yaml)."
+  - id: repeat_purchase_rate
+    name: Repeat purchase rate
+    owner_model: mart.monthly_kpis.repeat_purchase_rate
+    sql: |
+      select avg(case when is_repeat then 1.0 else 0.0 end) from mart.customer_orders
+    columns: [mart.customer_orders.is_repeat, mart.customer_orders.customer_unique_id]
+    decision: "Customers are customer_unique_id, not customer_id (customer_id is per order). Only orders that count for GMV are used. About 3% of unique customers appear under more than one customer_id, so expect a low rate."
+  - id: review_score
+    name: Average review score
+    owner_model: mart.monthly_kpis.avg_review_score
+    sql: |
+      select avg(review_score) from stg.reviews
+    columns: [stg.reviews.review_score]
+    decision: "Average over reviews, not over orders. Some orders have more than one review (99,224 reviews, 98,673 reviewed orders)."
+glossary:
+  - {term: GMV,                  definition: "See metric gmv.",                                   links: [mart.fct_orders.items_value, mart.fct_orders.counts_for_gmv, mart.monthly_kpis.gmv, mart.seller_performance.gmv, mart.category_daily.gmv]}
+  - {term: AOV,                  definition: "See metric aov.",                                   links: [mart.monthly_kpis.aov]}
+  - {term: Late delivery,        definition: "An order delivered after its estimated delivery date.", links: [mart.fct_orders.is_late, mart.monthly_kpis.late_delivery_rate, mart.seller_performance.late_delivery_rate]}
+  - {term: Repeat customer,      definition: "A customer_unique_id with more than one counted order.", links: [mart.customer_orders.is_repeat, mart.customer_orders.orders_count, mart.monthly_kpis.repeat_purchase_rate]}
+  - {term: Review score,         definition: "Customer rating from 1 to 5.",                      links: [stg.reviews.review_score, mart.fct_orders.avg_review_score, mart.seller_performance.avg_review_score, mart.monthly_kpis.avg_review_score]}
+  - {term: Customer contact,     definition: "Synthetic personal contact details (name, email, phone, address). PII.", links: [stg.customers.full_name, stg.customers.email, stg.customers.phone, stg.customers.street_address, mart.dim_customers.email, mart.customer_contact_list.email]}
+  - {term: Seller contact,       definition: "Synthetic seller contact details. PII.",            links: [stg.sellers.contact_email, stg.sellers.contact_phone]}
+  - {term: Order status,         definition: "Lifecycle state: created, approved, invoiced, processing, shipped, delivered, canceled, unavailable.", links: [raw.orders.order_status, stg.orders.order_status, mart.fct_orders.order_status]}

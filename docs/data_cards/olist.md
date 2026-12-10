@@ -1,0 +1,53 @@
+# Data card: olist
+Status: PROFILED (M0). Raw files copied unchanged and hashed; DQ2 to DQ6 numbers below are measurements, not yet automated checks. `make data-audit` does not exist yet.
+
+- Source URL: https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce
+- License / terms (quote the clause that permits this use): Kaggle page shows **CC BY-NC-SA 4.0**. Legal code read 2026-11-29 (https://creativecommons.org/licenses/by-nc-sa/4.0/legalcode.en). Clauses:
+  - §2(a)(1): "reproduce and Share the Licensed Material, in whole or in part, for NonCommercial purposes only" and "produce, reproduce, and Share Adapted Material for NonCommercial purposes only".
+  - §3(b) ShareAlike applies "if You Share Adapted Material You produce": same license (CC BY-NC-SA, this version or later, or a compatible one), no extra restrictions.
+  - §3(a): attribute, indicate modifications, link the license when Sharing.
+  - Kaggle's own Terms of Use page was fetched but the extraction found nothing on downloading or redistributing datasets; the dataset's stated license is the controlling text we have. Not further resolved.
+  - Policy: ADR-007 (do not commit or host the data; ship a download-and-verify script and hashes). Not legal advice.
+- Retrieved on: 2026-11-29 by Asmit (manual download from Kaggle; the zip was not kept, so there is no hash for the archive). Files extracted to `E:\tributary\datasets\`, then copied byte-identical (checked with `cmp`) to `raw/olist/` (gitignored). Treat `raw/olist/` as read-only.
+- Version / commit: Kaggle page showed "Version 2" (126.19 MB, 9 files); page says last updated about 5 years ago and update frequency "Never". The extracted files total about 126 MB, consistent with that. The version of the actual download was not recorded; the sha256 hashes below are the identity.
+- sha256 of raw files (`raw/olist/`):
+  - olist_customers_dataset.csv `983a422239e1712ded753b3bf9ecf47dc73f144d306029dcfa99e70a226883d2`
+  - olist_geolocation_dataset.csv `b514f6fc991b9566aeba02aa5d67e2c3630f034b60a0e05aa0d082a3b66d88d6`
+  - olist_order_items_dataset.csv `0bc4d068c4fe38cbb01bd90e8746e3c613fe7b4baef75fab7b0e329701c3e279`
+  - olist_order_payments_dataset.csv `4f713964f2815dbbaa40b9488268c55aac3627bfce5aa96cf58d1f3616de3cc0`
+  - olist_order_reviews_dataset.csv `012b61c7593e34f51fa614efdf802b9c7056ce6aae5307ddb93236e7cfc797d7`
+  - olist_orders_dataset.csv `8df58ef3d2d7e9944010f7beecd9b75367f5588ec6e3c91cec19ae3345ef9ecf`
+  - olist_products_dataset.csv `3e6569628a17fbc75fd206ee357b59e20364b9afa90f5b6cd5b4d624c58aa9cc`
+  - olist_sellers_dataset.csv `1f643d2b950373b85735e7794b20986f528d7a000432e7c6f9bcbb44d0846a0e`
+  - product_category_name_translation.csv `a81f0d1f27b27e7293f761bc79e3ce8f348ee39c4b3ed3e49bde38f478586278`
+- Tier: T2 (real public data; truth by construction, verified by perturbation per DQ8)
+- Schema (all columns read from the file headers; types are inferred, not declared by the publisher; every file is UTF-8, comma-separated, no ragged rows):
+  - customers (5 cols): customer_id, customer_unique_id, customer_zip_code_prefix, customer_city, customer_state
+  - geolocation (5): geolocation_zip_code_prefix, geolocation_lat, geolocation_lng, geolocation_city, geolocation_state
+  - order_items (7): order_id, order_item_id, product_id, seller_id, shipping_limit_date, price, freight_value
+  - order_payments (5): order_id, payment_sequential, payment_type, payment_installments, payment_value
+  - order_reviews (7): review_id, order_id, review_score, review_comment_title, review_comment_message, review_creation_date, review_answer_timestamp
+  - orders (8): order_id, customer_id, order_status, order_purchase_timestamp, order_approved_at, order_delivered_carrier_date, order_delivered_customer_date, order_estimated_delivery_date
+  - products (9): product_id, product_category_name, product_name_lenght [sic], product_description_lenght [sic], product_photos_qty, product_weight_g, product_length_cm, product_height_cm, product_width_cm
+  - sellers (4): seller_id, seller_zip_code_prefix, seller_city, seller_state
+  - product_category_name_translation (2): product_category_name, product_category_name_english. This file starts with a UTF-8 byte-order mark; the header must be read with BOM handling or the first column name is wrong.
+  - Misspellings `lenght` are in the source and must be preserved (rule 4).
+- Row counts: customers 99,441; geolocation 1,000,163; order_items 112,650; order_payments 103,886; order_reviews 99,224; orders 99,441; products 32,951; sellers 3,095; category translation 71.
+- Keys measured (distinct values equal row count unless noted):
+  - Unique: customers.customer_id; orders.order_id; (order_items.order_id, order_item_id); (order_payments.order_id, payment_sequential); products.product_id; sellers.seller_id; translation.product_category_name; (order_reviews.review_id, order_id).
+  - **Not unique:** order_reviews.review_id alone (99,224 rows, 98,410 distinct); customers.customer_unique_id (96,096 distinct; 2,997 unique ids appear under more than one customer_id; this is how repeat purchases are identified). Do not declare review_id a primary key.
+- Foreign keys measured (orphans / non-null child values): orders.customer_id→customers 0/99,441; order_items.order_id→orders 0/112,650; order_items.product_id→products 0/112,650; order_items.seller_id→sellers 0/112,650; order_payments.order_id→orders 0/103,886; order_reviews.order_id→orders 0/99,224; products.product_category_name→translation **13 orphans** of 32,341 non-null (610 products have no category). The geolocation table has no declared key and is not referenced by an exact FK (it is joined by zip prefix).
+- Coverage of orders: 775 orders have no items, 1 has no payment, 768 have no review.
+- Null-rate bounds (observed; proposed bounds = observed rate plus a small margin, to be set when DQ3 is written): review_comment_title 88.3%; review_comment_message 58.7%; orders.order_approved_at 0.16%; order_delivered_carrier_date 1.79%; order_delivered_customer_date 2.98%; products.product_category_name, product_name_lenght, product_description_lenght, product_photos_qty each 1.85%; product_weight_g and the three dimension columns 0.006% (2 rows). No other column has nulls.
+- Value ranges and spans (DQ6): order_purchase_timestamp 2016-09-04 21:15:19 to 2018-10-17 17:30:18; order_delivered_customer_date 2016-10-11 to 2018-10-17; review_creation_date 2016-10-02 to 2018-08-31. price 0.85 to 6,735.00; freight_value 0.00 to 409.68; payment_value 0.00 to 13,664.08; payment_installments 0 to 24 (0 installments exists). order_status counts: delivered 96,478; shipped 1,107; canceled 625; unavailable 609; invoiced 314; processing 301; created 5; approved 2. payment_type: credit_card 76,795; boleto 19,784; voucher 5,775; debit_card 1,529; not_defined 3. review_score: 1=11,424; 2=3,151; 3=8,179; 4=19,142; 5=57,328.
+- Known biases and gaps:
+  - Anonymised by the publisher; the page says company and partner names in review text are replaced with Game of Thrones house names.
+  - 2016 to 2018, Brazilian marketplace. Orders by purchase month (measured 2026-12-11, `docs/notebook/evidence/spec_review_checks.out.txt`): 2016-09 has 4, 2016-10 has 324, 2016-11 has none, 2016-12 has 1, then 800 or more a month from 2017-01 to 2018-08, then 2018-09 has 16 and 2018-10 has 4. The four months under 30 orders stay in the data but are excluded from charts and headline claims (spec decision D8).
+  - **There are no name, email, phone or street columns in any file** (checked by column name). All PII in the Estate is therefore synthetic and injected (data card `faker`). Review text is free Portuguese text and was not scanned for personal data; treat review_comment_message as potentially containing personal details and do not print samples in posts.
+  - Order timestamps have no time zone stated. order_estimated_delivery_date is always 00:00:00, so it is a date; late delivery compares dates (spec D1): 6,535 late by date versus 7,827 by timestamp.
+  - 8 orders with status `delivered` have no customer delivery date; 6 `canceled` orders have one.
+  - 290 (customer_unique_id, purchase timestamp) pairs repeat, so "latest order per customer" needs a tiebreak.
+  - 775 orders without items and the 13 orphan categories are real data quirks; keep them (rule 4) and let the manifest and checks account for them.
+- Allowed uses: building the Estate (core company), truth manifest, question banks, T2 experiments. Non-commercial research, with attribution.
+- Forbidden uses: commercial use; redistributing the raw files or the derived Estate data under any license other than CC BY-NC-SA 4.0; attempting to re-identify anyone; treating injected PII as real.
+- Not used: the other Olist-related repositories and notebooks reviewed in M0 (see ADR-008); all data comes from the Kaggle files above.

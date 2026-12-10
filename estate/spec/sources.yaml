@@ -1,0 +1,93 @@
+# estate/spec/sources.yaml  (DRAFT, M0)
+# Raw Olist files. Every value below was measured from raw/olist on 2026-11-29 (see docs/data_cards/olist.md).
+# Raw files are loaded unchanged (CLAUDE.md rule 4). Column names, including the source misspelling "lenght", are preserved.
+spec_version: 0
+dataset: olist
+data_card: docs/data_cards/olist.md
+tier: T2
+license: CC-BY-NC-SA-4.0     # see ADR-007; raw and Estate data are never committed or hosted
+raw_dir: raw/olist
+encoding: utf-8
+files:
+  - name: olist_customers_dataset.csv
+    table: raw.customers
+    sha256: 983a422239e1712ded753b3bf9ecf47dc73f144d306029dcfa99e70a226883d2
+    rows: 99441
+    primary_key: [customer_id]
+    columns: [customer_id, customer_unique_id, customer_zip_code_prefix, customer_city, customer_state]
+    null_bounds: {}            # no nulls observed
+  - name: olist_geolocation_dataset.csv
+    table: raw.geolocation
+    sha256: b514f6fc991b9566aeba02aa5d67e2c3630f034b60a0e05aa0d082a3b66d88d6
+    rows: 1000163
+    primary_key: null          # no key; many rows per zip prefix
+    columns: [geolocation_zip_code_prefix, geolocation_lat, geolocation_lng, geolocation_city, geolocation_state]
+    null_bounds: {}
+  - name: olist_order_items_dataset.csv
+    table: raw.order_items
+    sha256: 0bc4d068c4fe38cbb01bd90e8746e3c613fe7b4baef75fab7b0e329701c3e279
+    rows: 112650
+    primary_key: [order_id, order_item_id]
+    columns: [order_id, order_item_id, product_id, seller_id, shipping_limit_date, price, freight_value]
+    null_bounds: {}
+  - name: olist_order_payments_dataset.csv
+    table: raw.order_payments
+    sha256: 4f713964f2815dbbaa40b9488268c55aac3627bfce5aa96cf58d1f3616de3cc0
+    rows: 103886
+    primary_key: [order_id, payment_sequential]
+    columns: [order_id, payment_sequential, payment_type, payment_installments, payment_value]
+    null_bounds: {}
+  - name: olist_order_reviews_dataset.csv
+    table: raw.order_reviews
+    sha256: 012b61c7593e34f51fa614efdf802b9c7056ce6aae5307ddb93236e7cfc797d7
+    rows: 99224
+    primary_key: [review_id, order_id]     # review_id alone is NOT unique (98,410 distinct)
+    columns: [review_id, order_id, review_score, review_comment_title, review_comment_message, review_creation_date, review_answer_timestamp]
+    null_bounds: {review_comment_title: 0.89, review_comment_message: 0.60}   # observed 0.883, 0.587
+  - name: olist_orders_dataset.csv
+    table: raw.orders
+    sha256: 8df58ef3d2d7e9944010f7beecd9b75367f5588ec6e3c91cec19ae3345ef9ecf
+    rows: 99441
+    primary_key: [order_id]
+    columns: [order_id, customer_id, order_status, order_purchase_timestamp, order_approved_at, order_delivered_carrier_date, order_delivered_customer_date, order_estimated_delivery_date]
+    null_bounds: {order_approved_at: 0.005, order_delivered_carrier_date: 0.03, order_delivered_customer_date: 0.04}   # observed 0.0016, 0.0179, 0.0298
+  - name: olist_products_dataset.csv
+    table: raw.products
+    sha256: 3e6569628a17fbc75fd206ee357b59e20364b9afa90f5b6cd5b4d624c58aa9cc
+    rows: 32951
+    primary_key: [product_id]
+    columns: [product_id, product_category_name, product_name_lenght, product_description_lenght, product_photos_qty, product_weight_g, product_length_cm, product_height_cm, product_width_cm]
+    null_bounds: {product_category_name: 0.02, product_name_lenght: 0.02, product_description_lenght: 0.02, product_photos_qty: 0.02, product_weight_g: 0.001, product_length_cm: 0.001, product_height_cm: 0.001, product_width_cm: 0.001}
+  - name: olist_sellers_dataset.csv
+    table: raw.sellers
+    sha256: 1f643d2b950373b85735e7794b20986f528d7a000432e7c6f9bcbb44d0846a0e
+    rows: 3095
+    primary_key: [seller_id]
+    columns: [seller_id, seller_zip_code_prefix, seller_city, seller_state]
+    null_bounds: {}
+  - name: product_category_name_translation.csv
+    table: raw.category_translation
+    sha256: a81f0d1f27b27e7293f761bc79e3ce8f348ee39c4b3ed3e49bde38f478586278
+    rows: 71
+    primary_key: [product_category_name]
+    bom: true                  # file starts with a UTF-8 BOM; the loader must strip it for the header only
+    columns: [product_category_name, product_category_name_english]
+    null_bounds: {}
+foreign_keys:                  # observed orphan counts are the declared tolerance
+  - {child: raw.orders.customer_id,            parent: raw.customers.customer_id,                   orphans: 0}
+  - {child: raw.order_items.order_id,          parent: raw.orders.order_id,                         orphans: 0}
+  - {child: raw.order_items.product_id,        parent: raw.products.product_id,                     orphans: 0}
+  - {child: raw.order_items.seller_id,         parent: raw.sellers.seller_id,                       orphans: 0}
+  - {child: raw.order_payments.order_id,       parent: raw.orders.order_id,                         orphans: 0}
+  - {child: raw.order_reviews.order_id,        parent: raw.orders.order_id,                         orphans: 0}
+  - {child: raw.products.product_category_name, parent: raw.category_translation.product_category_name, orphans: 13, null_children: 610}
+known_quirks:                  # real data features; keep them, do not clean the raw layer
+  - "775 orders have no order_items; 1 has no payment; 768 have no review"
+  - "customer_unique_id repeats across customer_id (2,997 ids appear under more than one customer_id); this is the repeat-purchase signal"
+  - "payment_installments can be 0; payment_type has 3 'not_defined' rows"
+  - "13 product rows reference categories absent from the translation table; 610 products have no category"
+  - "order timestamps carry no time zone"
+  - "order_estimated_delivery_date is always midnight (a pure date); compare it as a date (spec D1)"
+  - "8 orders with status delivered have no customer delivery date; 6 canceled orders do have one"
+  - "months 2016-09 (4 orders), 2016-12 (1), 2018-09 (16), 2018-10 (4) are sparse and 2016-11 has none; keep them, but exclude them from charts and headline claims (spec D8)"
+no_real_pii_columns: true      # checked by column name; all PII is injected, see pii.yaml

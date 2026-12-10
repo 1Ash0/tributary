@@ -1,0 +1,251 @@
+{
+ "source": "cal-itp/data-infra (AGPL-3.0), pointer-only corpus: counts and paths only, no code copied",
+ "commit": "987ba6e7aeef92f72c9361e908b0e0b7c85ea391",
+ "commit_date": "2026-11-25",
+ "folder": "airflow/",
+ "python_files_parsed": 132,
+ "parse_failures": [],
+ "dag_defining_files": 42,
+ "dag_files": [
+  "airflow/dags/airtable_issue_management.py",
+  "airflow/dags/dbt_all_dag.py",
+  "airflow/dags/dbt_daily_dag.py",
+  "airflow/dags/dbt_manual_run_with_args.py",
+  "airflow/dags/dbt_monthly_dag.py",
+  "airflow/dags/download_and_parse_littlepay.py",
+  "airflow/dags/download_and_parse_ntd_xlsx.py",
+  "airflow/dags/download_parse_and_validate_gtfs.py",
+  "airflow/dags/generate_tides.py",
+  "airflow/dags/parse_and_validate_rt.py",
+  "airflow/dags/publish_gtfs.py",
+  "airflow/dags/publish_tides_reference.py",
+  "airflow/tests/operators/test_airtable_issues_create_operator.py",
+  "airflow/tests/operators/test_airtable_issues_update_operator.py",
+  "airflow/tests/operators/test_airtable_to_gcs_operator.py",
+  "airflow/tests/operators/test_bigquery_to_dict_operator.py",
+  "airflow/tests/operators/test_bigquery_to_download_config_operator.py",
+  "airflow/tests/operators/test_blackcat_to_gcs_operator.py",
+  "airflow/tests/operators/test_dbt_bigquery_to_gcs_operator.py",
+  "airflow/tests/operators/test_dbt_manifest_to_dictionary_operator.py",
+  "airflow/tests/operators/test_dbt_manifest_to_metadata_operator.py",
+  "airflow/tests/operators/test_download_config_to_gcs_operator.py",
+  "airflow/tests/operators/test_enghouse_csv_to_jsonl_operator.py",
+  "airflow/tests/operators/test_gcs_download_config_filter_operator.py",
+  "airflow/tests/operators/test_gcs_to_ckan_operator.py",
+  "airflow/tests/operators/test_gcs_to_gtfs_download_operator.py",
+  "airflow/tests/operators/test_gcs_to_gtfs_rt_command_operator.py",
+  "airflow/tests/operators/test_gtfs_csv_to_jsonl_operator.py",
+  "airflow/tests/operators/test_items_to_gcs_operator.py",
+  "airflow/tests/operators/test_kuba_to_gcs_operator.py",
+  "airflow/tests/operators/test_littlepay_psv_to_jsonl_operator.py",
+  "airflow/tests/operators/test_littlepay_s3_to_gcs_operator.py",
+  "airflow/tests/operators/test_mobility_database_to_gcs_operator.py",
+  "airflow/tests/operators/test_ntd_xlsx_list_tabs_operator.py",
+  "airflow/tests/operators/test_ntd_xlsx_to_gcs_operator.py",
+  "airflow/tests/operators/test_ntd_xlsx_to_jsonl_operator.py",
+  "airflow/tests/operators/test_soda_to_gcs_operator.py",
+  "airflow/tests/operators/test_tdq_bigquery_rows_operator.py",
+  "airflow/tests/operators/test_tides_bigquery_to_parquet_operator.py",
+  "airflow/tests/operators/test_transitland_to_gcs_operator.py",
+  "airflow/tests/operators/test_unzip_gtfs_to_gcs_operator.py",
+  "airflow/tests/operators/test_validate_gtfs_to_gcs_operator.py"
+ ],
+ "operator_and_sensor_instantiations": {
+  "LatestOnlyOperator": 10,
+  "LittlepayS3ToGCSOperator": 6,
+  "TDQBigQueryRowsOperator": 5,
+  "DownloadConfigToGCSOperator": 5,
+  "AirtableIssuesEmailOperator": 4,
+  "AirtableIssuesUpdateOperator": 3,
+  "ItemsToGCSOperator": 3,
+  "GCSToCKANOperator": 3,
+  "UnzipGTFSToGCSOperator": 3,
+  "ValidateGTFSToGCSOperator": 3,
+  "AirtableIssuesCreateOperator": 2,
+  "LittlepayS3ListFilterOperator": 2,
+  "BigQueryToDownloadConfigOperator": 2,
+  "GCSDownloadConfigFilterOperator": 2,
+  "GCSToGTFSRTCommandOperator": 2,
+  "DBTManifestToMetadataOperator": 2,
+  "DBTManifestToDictionaryOperator": 2,
+  "DBTManifestToModelsOperator": 2,
+  "TIDESDCATMetadataOperator": 2,
+  "BlackCatToGCSOperator": 2,
+  "GTFSCSVToJSONLOperator": 2,
+  "NTDXLSXToJSONLOperator": 2,
+  "BashOperator": 1,
+  "DummyOperator": 1,
+  "AirtableToGCSOperator": 1,
+  "BigQueryToDictOperator": 1,
+  "DBTBigQueryToGCSOperator": 1,
+  "EnghouseCSVToJSONLOperator": 1,
+  "GCSToGTFSDownloadOperator": 1,
+  "KubaToGCSOperator": 1,
+  "LittlepayPSVToJSONLOperator": 1,
+  "MobilityDatabaseToGCSOperator": 1,
+  "NTDXLSXListTabsOperator": 1,
+  "NTDXLSXToGCSOperator": 1,
+  "SODAToGCSOperator": 1,
+  "TIDESBigQueryToParquetOperator": 1,
+  "TIDESFrictionlessMetadataOperator": 1,
+  "TIDESReferenceExportOperator": 1,
+  "TransitlandToGCSOperator": 1
+ },
+ "operator_files": {
+  "LatestOnlyOperator": [
+   "airflow/dags/airtable_issue_management.py",
+   "airflow/dags/dbt_all_dag.py",
+   "airflow/dags/dbt_daily_dag.py",
+   "airflow/dags/dbt_manual_run_with_args.py",
+   "airflow/dags/dbt_monthly_dag.py",
+   "airflow/dags/download_and_parse_littlepay.py",
+   "airflow/dags/download_and_parse_ntd_xlsx.py",
+   "airflow/dags/download_parse_and_validate_gtfs.py",
+   "airflow/dags/publish_gtfs.py",
+   "airflow/dags/publish_tides_reference.py"
+  ],
+  "AirtableIssuesEmailOperator": [
+   "airflow/dags/airtable_issue_management.py",
+   "airflow/tests/operators/test_airtable_issues_email_operator.py"
+  ],
+  "TDQBigQueryRowsOperator": [
+   "airflow/dags/airtable_issue_management.py",
+   "airflow/tests/operators/test_tdq_bigquery_rows_operator.py"
+  ],
+  "AirtableIssuesUpdateOperator": [
+   "airflow/dags/airtable_issue_management.py",
+   "airflow/tests/operators/test_airtable_issues_update_operator.py"
+  ],
+  "AirtableIssuesCreateOperator": [
+   "airflow/dags/airtable_issue_management.py",
+   "airflow/tests/operators/test_airtable_issues_create_operator.py"
+  ],
+  "BashOperator": [
+   "airflow/dags/dbt_manual_run_with_args.py"
+  ],
+  "LittlepayS3ListFilterOperator": [
+   "airflow/dags/download_and_parse_littlepay.py",
+   "airflow/tests/operators/test_littlepay_s3_list_filter_operator.py"
+  ],
+  "DummyOperator": [
+   "airflow/dags/download_parse_and_validate_gtfs.py"
+  ],
+  "BigQueryToDownloadConfigOperator": [
+   "airflow/dags/download_parse_and_validate_gtfs.py",
+   "airflow/tests/operators/test_bigquery_to_download_config_operator.py"
+  ],
+  "GCSDownloadConfigFilterOperator": [
+   "airflow/dags/download_parse_and_validate_gtfs.py",
+   "airflow/tests/operators/test_gcs_download_config_filter_operator.py"
+  ],
+  "GCSToGTFSRTCommandOperator": [
+   "airflow/dags/parse_and_validate_rt.py",
+   "airflow/tests/operators/test_gcs_to_gtfs_rt_command_operator.py"
+  ],
+  "DBTManifestToMetadataOperator": [
+   "airflow/dags/publish_gtfs.py",
+   "airflow/tests/operators/test_dbt_manifest_to_metadata_operator.py"
+  ],
+  "DBTManifestToDictionaryOperator": [
+   "airflow/dags/publish_gtfs.py",
+   "airflow/tests/operators/test_dbt_manifest_to_dictionary_operator.py"
+  ],
+  "ItemsToGCSOperator": [
+   "airflow/dags/publish_gtfs.py",
+   "airflow/tests/operators/test_items_to_gcs_operator.py"
+  ],
+  "GCSToCKANOperator": [
+   "airflow/dags/publish_gtfs.py",
+   "airflow/tests/operators/test_gcs_to_ckan_operator.py"
+  ],
+  "DBTManifestToModelsOperator": [
+   "airflow/dags/publish_tides_reference.py",
+   "airflow/tests/operators/test_dbt_manifest_to_models_operator.py"
+  ],
+  "TIDESDCATMetadataOperator": [
+   "airflow/dags/publish_tides_reference.py",
+   "airflow/tests/operators/test_tides_dcat_metadata_operator.py"
+  ],
+  "AirtableToGCSOperator": [
+   "airflow/tests/operators/test_airtable_to_gcs_operator.py"
+  ],
+  "BigQueryToDictOperator": [
+   "airflow/tests/operators/test_bigquery_to_dict_operator.py"
+  ],
+  "BlackCatToGCSOperator": [
+   "airflow/tests/operators/test_blackcat_to_gcs_operator.py"
+  ],
+  "DBTBigQueryToGCSOperator": [
+   "airflow/tests/operators/test_dbt_bigquery_to_gcs_operator.py"
+  ],
+  "DownloadConfigToGCSOperator": [
+   "airflow/tests/operators/test_download_config_to_gcs_operator.py"
+  ],
+  "EnghouseCSVToJSONLOperator": [
+   "airflow/tests/operators/test_enghouse_csv_to_jsonl_operator.py"
+  ],
+  "GCSToGTFSDownloadOperator": [
+   "airflow/tests/operators/test_gcs_to_gtfs_download_operator.py"
+  ],
+  "GTFSCSVToJSONLOperator": [
+   "airflow/tests/operators/test_gtfs_csv_to_jsonl_operator.py"
+  ],
+  "KubaToGCSOperator": [
+   "airflow/tests/operators/test_kuba_to_gcs_operator.py"
+  ],
+  "LittlepayPSVToJSONLOperator": [
+   "airflow/tests/operators/test_littlepay_psv_to_jsonl_operator.py"
+  ],
+  "LittlepayS3ToGCSOperator": [
+   "airflow/tests/operators/test_littlepay_s3_to_gcs_operator.py"
+  ],
+  "MobilityDatabaseToGCSOperator": [
+   "airflow/tests/operators/test_mobility_database_to_gcs_operator.py"
+  ],
+  "NTDXLSXListTabsOperator": [
+   "airflow/tests/operators/test_ntd_xlsx_list_tabs_operator.py"
+  ],
+  "NTDXLSXToGCSOperator": [
+   "airflow/tests/operators/test_ntd_xlsx_to_gcs_operator.py"
+  ],
+  "NTDXLSXToJSONLOperator": [
+   "airflow/tests/operators/test_ntd_xlsx_to_jsonl_operator.py"
+  ],
+  "SODAToGCSOperator": [
+   "airflow/tests/operators/test_soda_to_gcs_operator.py"
+  ],
+  "TIDESBigQueryToParquetOperator": [
+   "airflow/tests/operators/test_tides_bigquery_to_parquet_operator.py"
+  ],
+  "TIDESFrictionlessMetadataOperator": [
+   "airflow/tests/operators/test_tides_frictionless_metadata_operator.py"
+  ],
+  "TIDESReferenceExportOperator": [
+   "airflow/tests/operators/test_tides_reference_export_operator.py"
+  ],
+  "TransitlandToGCSOperator": [
+   "airflow/tests/operators/test_transitland_to_gcs_operator.py"
+  ],
+  "UnzipGTFSToGCSOperator": [
+   "airflow/tests/operators/test_unzip_gtfs_to_gcs_operator.py"
+  ],
+  "ValidateGTFSToGCSOperator": [
+   "airflow/tests/operators/test_validate_gtfs_to_gcs_operator.py"
+  ]
+ },
+ "custom_operator_base_classes": {
+  "BaseOperator": 41
+ },
+ "task_decorators": {
+  "task": 5,
+  "task.branch": 1
+ },
+ "features": {
+  "DAG(...) calls": 52,
+  "files using dbt with bash/cosmos": 4,
+  "@dag decorators": 4,
+  "dynamic mapping (expand/partial)": 36,
+  "Asset/Dataset": 1
+ },
+ "method": "Python ast: calls whose name ends in Operator or Sensor; decorators named task or task.*; no import resolution, so aliases and indirect construction are missed; counts are static call sites, not runtime task counts"
+}
