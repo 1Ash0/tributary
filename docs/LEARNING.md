@@ -63,3 +63,5 @@ Work Claude Code did while a required gate was open (ADR-011). Newest last.
 | 2026-12-11 | M1 slice 5: Airflow image, seven Estate Dags, make run, OpenLineage event capture | M1 | G06, G07, G08 |
 | 2026-12-11 | M2 C3: SQL column-lineage engine (sqlglot) | M2 | G12, G13, G14 |
 | 2026-12-11 | M2 C4: Iceberg metadata lakehouse (PyIceberg, SQLite catalog, DuckDB queries) | M2 | G15, G16, G17, G18 |
+| 2026-12-11 | M3 C5: durable ingestion workflow (cut: plain Python, ADR) | M3 | G19 |
+| 2026-12-11 | M3 C6: enrichment agents (Groq provider, stub offline) | M3 | G20, G21, G22 |

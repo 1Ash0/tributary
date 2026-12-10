@@ -277,3 +277,10 @@ Decision: `lakehouse/store.py` keeps the canonical tables as Apache Iceberg tabl
 Loaded today: 364 edges and 226 entities from C3 (`parsed-sql`) and information_schema (`crawled`); no truth/ input.
 Known gaps: no compaction or snapshot expiry; search is substring, not ranked full text; OpenLineage events (`extracted-ol`) are not loaded yet (next C4 slice).
 Review fix 2026-12-11 (C4): an edge fact is keyed (src, dst, kind, transform_type, provenance), because one column can be both a filter and a join input of the same table. `Lakehouse.sync(source, ...)` makes the current facts from one source equal a given set (append new or changed, close missing, leave unchanged): a second identical load appends nothing. Loader source refs are prefixed `estate:`.
+
+## ADR-022: C5 takes the cut option (plain Python durable steps, not Temporal)
+Date: 2026-12-11
+Status: accepted 2026-12-11 (M3)
+Context: Temporal needs a server binary (the temporalio test environment downloads one at first use). Downloading and running an unreviewed binary unattended is outside what the owner approved for this run, and ROADMAP.md lists this exact cut first.
+Decision: `workflows/durable.py` runs named, idempotent steps with a SQLite journal (datasets/workflows, gitignored): per (run id, step) status, attempts, JSON result, error. Retries with exponential backoff; a re-run of the same run id skips completed steps and passes their journalled results on. Crash-resume test kills the process with `os._exit` mid-step and checks the resume re-runs only the unjournalled step. `make ingest` runs crawl -> C3 parse -> lakehouse sync -> OpenLineage load; every step is idempotent (Lakehouse.sync, raw events keyed by sha256).
+Consequences: no workflow history UI, no distributed workers, no timers/signals. temporalio stays pinned so the swap can be made later behind the same step functions. Gate G19 is still owed (debt).
