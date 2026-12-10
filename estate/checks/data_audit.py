@@ -1,0 +1,468 @@
+"""`make data-audit`: the data quality gates of DATA.md §4. Failures block; they never just warn.
+
+    python -m estate.checks.data_audit                 # every gate; exit 1 while any fails or is not built
+    python -m estate.checks.data_audit --gates DQ1,DQ2 # a subset, for development
+
+Built so far (M1 slice 3a): DQ1 to DQ6 on the raw Olist layer, DQ7 on the truth manifest.
+Not built yet: DQ8 (slice 4), DQ9 (C9), DQ10 (M5), DQ11 (slice 3b onward), DQ12 (annotation).
+Every run writes a JSON report to <results_dir>/data-audit/ with the commit, spec hash and data version.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import datetime as dt
+import hashlib
+import json
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Iterator
+from dataclasses import asdict, dataclass, field
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import psycopg
+import yaml
+from psycopg import sql
+
+from estate.checks.manifest_validity import validate_manifest
+from estate.generator.manifest import build_manifest, spec_sha256
+from estate.load.raw import file_sha256
+from tools.config import ROOT, Config, load_config, path_of, warehouse_dsn
+
+ALL_GATES = ("DQ1", "DQ2", "DQ3", "DQ4", "DQ5", "DQ6", "DQ7", "DQ8", "DQ9", "DQ10", "DQ11", "DQ12")
+CARD_FIELDS = (
+    "Source URL",
+    "License / terms",
+    "Retrieved on",
+    "Version / commit",
+    "sha256 of raw files",
+    "Tier",
+    "Schema",
+    "Row counts",
+    "Null-rate bounds",
+    "Known biases and gaps",
+    "Allowed uses",
+    "Forbidden uses",
+)
+
+
+@dataclass
+class GateResult:
+    gate: str
+    status: str  # pass | fail | not-built
+    problems: list[str] = field(default_factory=list)
+    metrics: dict[str, Any] = field(default_factory=dict)
+    seconds: float | None = None
+
+
+@dataclass
+class Context:
+    cfg: Config
+    sources: dict[str, Any]
+    conn: psycopg.Connection[Any] | None
+
+    def query(self, q: sql.SQL | sql.Composed | str, params: tuple[Any, ...] = ()) -> list[tuple[Any, ...]]:
+        assert self.conn is not None, "this gate needs the warehouse"
+        with self.conn.cursor() as cur:
+            cur.execute(q, params)
+            return cur.fetchall()
+
+    def scalar(self, q: sql.SQL | sql.Composed | str, params: tuple[Any, ...] = ()) -> Any:
+        return self.query(q, params)[0][0]
+
+
+def ident(table: str) -> sql.Identifier:
+    schema, _, name = table.partition(".")
+    return sql.Identifier(schema, name)
+
+
+def col(name: str) -> sql.Identifier:
+    return sql.Identifier(name)
+
+
+# --------------------------------------------------------------------------- DQ1 provenance
+
+
+def card_problems(text: str, name: str) -> list[str]:
+    problems = []
+    lines = {ln.strip() for ln in text.splitlines() if ln.strip().startswith("- ")}
+    for key in CARD_FIELDS:
+        hit = [ln for ln in lines if ln[2:].startswith(key)]
+        if not hit:
+            problems.append(f"{name}: field '{key}' missing")
+        elif "PENDING" in hit[0]:
+            problems.append(f"{name}: field '{key}' is PENDING")
+    return problems
+
+
+def dq1(ctx: Context) -> GateResult:
+    r = GateResult("DQ1", "pass")
+    for card in ctx.cfg["audit"]["cards"]:
+        path = ROOT / card
+        if not path.exists():
+            r.problems.append(f"data card {card} does not exist")
+            continue
+        r.problems += card_problems(path.read_text(encoding="utf-8"), card)
+    olist_card = (ROOT / ctx.sources["data_card"]).read_text(encoding="utf-8")
+    raw_dir = ROOT / ctx.sources["raw_dir"]
+    for f in ctx.sources["files"]:
+        path = raw_dir / f["name"]
+        if not path.exists():
+            r.problems.append(f"raw file {path} missing")
+            continue
+        if file_sha256(path) != f["sha256"]:
+            r.problems.append(f"{f['name']}: sha256 on disk differs from sources.yaml")
+        if f["sha256"] not in olist_card:
+            r.problems.append(f"{f['name']}: sha256 in sources.yaml is not in the data card")
+    r.metrics["files_hashed"] = len(ctx.sources["files"])
+    return r
+
+
+# --------------------------------------------------------------------------- DQ2 schema + lossless load
+
+
+def source_records(path: Path) -> Iterator[list[str]]:
+    with path.open("r", encoding="utf-8-sig", newline="") as f:
+        reader = csv.reader(f)
+        next(reader)
+        yield from reader
+
+
+MOD = 1 << 256
+
+
+def record_hash(values: tuple[Any, ...]) -> int:
+    text = json.dumps(list(values), ensure_ascii=False, separators=(",", ":"))
+    return int.from_bytes(hashlib.sha256(text.encode("utf-8")).digest(), "big")
+
+
+def dq2(ctx: Context) -> GateResult:
+    r = GateResult("DQ2", "pass")
+    raw_dir = ROOT / ctx.sources["raw_dir"]
+    for f in ctx.sources["files"]:
+        schema, _, table = f["table"].partition(".")
+        cols = ctx.query(
+            "select column_name, data_type from information_schema.columns "
+            "where table_schema = %s and table_name = %s order by ordinal_position",
+            (schema, table),
+        )
+        if [c for c, _ in cols] != f["columns"]:
+            r.problems.append(f"{f['table']}: columns {[c for c, _ in cols]} != declared {f['columns']}")
+            continue
+        if any(t != "text" for _, t in cols):
+            r.problems.append(
+                f"{f['table']}: raw columns must all be text, got {sorted({t for _, t in cols})}"
+            )
+        logged = ctx.query(
+            "select sha256 from raw._load_log where table_name = %s order by load_id desc limit 1",
+            (f["table"],),
+        )
+        if not logged or logged[0][0] != f["sha256"]:
+            r.problems.append(f"{f['table']}: last load log entry does not carry the spec sha256")
+        # Lossless check: the warehouse holds exactly the source records, as a multiset. Unquoted empty ->
+        # NULL (the files have no quoted empty fields; measured 2026-12-11). Physical order is not part of
+        # the data (an UPDATE can move a row), so the verdict uses an order-independent hash: the sum of
+        # per-record sha256 values mod 2**256, plus the count. A record-by-record walk in ctid order runs
+        # alongside and only supplies example differences when the multisets disagree.
+        assert ctx.conn is not None
+        src_sum = db_sum = src_n = db_n = 0
+        examples: list[str] = []
+        with ctx.conn.cursor(name=f"dq2_{table}") as cur:
+            cur.itersize = 50_000
+            cur.execute(sql.SQL("select * from {} order by ctid").format(ident(f["table"])))
+            db_rows = iter(cur)
+            for src in source_records(raw_dir / f["name"]):
+                expected = tuple(v if v != "" else None for v in src)
+                src_sum, src_n = (src_sum + record_hash(expected)) % MOD, src_n + 1
+                db = next(db_rows, None)
+                if db is not None:
+                    db_sum, db_n = (db_sum + record_hash(tuple(db))) % MOD, db_n + 1
+                if db != expected and len(examples) < 3:
+                    examples.append(f"{f['table']} record {src_n}: db {db!r} vs source {expected!r}")
+            for db in db_rows:
+                db_sum, db_n = (db_sum + record_hash(tuple(db))) % MOD, db_n + 1
+        lossless = src_sum == db_sum and src_n == db_n
+        if not lossless:
+            r.problems.append(
+                f"{f['table']}: warehouse records differ from the source file ({db_n} vs {src_n} records)"
+            )
+            r.problems += examples
+        r.metrics[f["table"]] = {"records": src_n, "lossless": lossless, "same_physical_order": not examples}
+    return r
+
+
+# --------------------------------------------------------------------------- DQ3 completeness
+
+
+def dq3(ctx: Context) -> GateResult:
+    r = GateResult("DQ3", "pass")
+    for f in ctx.sources["files"]:
+        bounds = f.get("null_bounds") or {}
+        parts = sql.SQL(", ").join(
+            sql.SQL("count(*) - count({c}), count(*) filter (where {c} = '')").format(c=col(c))
+            for c in f["columns"]
+        )
+        row = ctx.query(sql.SQL("select count(*), {} from {}").format(parts, ident(f["table"])))[0]
+        total, rest = row[0], row[1:]
+        stats = {}
+        for i, c in enumerate(f["columns"]):
+            nulls, empties = rest[2 * i], rest[2 * i + 1]
+            rate = nulls / total if total else 0.0
+            stats[c] = {"nulls": nulls, "rate": round(rate, 6), "empty_strings": empties}
+            bound = bounds.get(c, 0.0)
+            if rate > bound:
+                r.problems.append(f"{f['table']}.{c}: null rate {rate:.4f} > bound {bound}")
+            if empties:
+                r.problems.append(
+                    f"{f['table']}.{c}: {empties} empty strings (quoted empty fields were not expected)"
+                )
+        r.metrics[f["table"]] = stats
+    return r
+
+
+# --------------------------------------------------------------------------- DQ4 uniqueness
+
+
+def dq4(ctx: Context) -> GateResult:
+    r = GateResult("DQ4", "pass")
+    for f in ctx.sources["files"]:
+        pk = f.get("primary_key")
+        if not pk:
+            r.metrics[f["table"]] = "no declared key"
+            continue
+        cols = sql.SQL(", ").join(col(c) for c in pk)
+        not_null = sql.SQL(" or ").join(sql.SQL("{} is null").format(col(c)) for c in pk)
+        dupes = ctx.scalar(
+            sql.SQL("select count(*) from (select {c} from {t} group by {c} having count(*) > 1) d").format(
+                c=cols, t=ident(f["table"])
+            )
+        )
+        nulls = ctx.scalar(sql.SQL("select count(*) from {} where {}").format(ident(f["table"]), not_null))
+        r.metrics[f["table"]] = {"key": pk, "duplicate_groups": dupes, "null_keys": nulls}
+        if dupes or nulls:
+            r.problems.append(f"{f['table']} key {pk}: {dupes} duplicate groups, {nulls} null keys")
+    return r
+
+
+# --------------------------------------------------------------------------- DQ5 referential integrity
+
+
+def dq5(ctx: Context) -> GateResult:
+    r = GateResult("DQ5", "pass")
+    for fk in ctx.sources["foreign_keys"]:
+        ct, _, cc = fk["child"].rpartition(".")
+        pt, _, pc = fk["parent"].rpartition(".")
+        orphans, nulls, total = ctx.query(
+            # One anti-join against the distinct parent keys (hash join). A correlated NOT EXISTS inside
+            # FILTER ran per row on these unindexed tables and took over ten minutes (2026-12-11).
+            sql.SQL(
+                "select count(*) filter (where c.{cc} is not null and p.k is null),"
+                " count(*) filter (where c.{cc} is null), count(*)"
+                " from {ct} c left join (select distinct {pc} as k from {pt}) p on p.k = c.{cc}"
+            ).format(cc=col(cc), pc=col(pc), pt=ident(pt), ct=ident(ct))
+        )[0]
+        key = f"{fk['child']} -> {fk['parent']}"
+        r.metrics[key] = {
+            "orphans": orphans,
+            "null_children": nulls,
+            "rows": total,
+            "orphan_rate": round(orphans / total, 6),
+        }
+        if orphans > fk["orphans"]:
+            r.problems.append(f"{key}: {orphans} orphans > declared {fk['orphans']}")
+        if nulls > fk.get("null_children", 0):
+            r.problems.append(f"{key}: {nulls} null children > declared {fk.get('null_children', 0)}")
+    return r
+
+
+# --------------------------------------------------------------------------- DQ6 distribution sanity
+
+
+CASTS = {"numeric": "numeric", "timestamp": "timestamp", "date": "timestamp"}
+
+
+def dq6(ctx: Context) -> GateResult:
+    r = GateResult("DQ6", "pass")
+    for f in ctx.sources["files"]:
+        t = ident(f["table"])
+        rows = ctx.scalar(sql.SQL("select count(*) from {}").format(t))
+        m: dict[str, Any] = {"rows": rows}
+        if rows != f["rows"]:
+            r.problems.append(f"{f['table']}: {rows} rows != declared {f['rows']}")
+        for rg in f.get("ranges", []):
+            cast = sql.SQL(CASTS[rg["kind"]])
+            expr = sql.SQL("cast({} as {})").format(col(rg["column"]), cast)
+            if rg["kind"] == "date":
+                expr = sql.SQL("cast({} as date)").format(expr)
+            lo, hi = ctx.query(sql.SQL("select min({e}), max({e}) from {t}").format(e=expr, t=t))[0]
+            want_lo, want_hi = parse_bound(rg["kind"], rg["min"]), parse_bound(rg["kind"], rg["max"])
+            m[rg["column"]] = {"min": str(lo), "max": str(hi)}
+            if lo is None or lo < want_lo or hi > want_hi:
+                r.problems.append(
+                    f"{f['table']}.{rg['column']}: span {lo}..{hi} outside {rg['min']}..{rg['max']}"
+                )
+        for c, allowed in (f.get("allowed_values") or {}).items():
+            seen = [
+                v
+                for (v,) in ctx.query(
+                    sql.SQL("select distinct {c} from {t} order by 1").format(c=col(c), t=t)
+                )
+            ]
+            extra = [v for v in seen if v not in allowed]
+            m[c] = {"distinct": len(seen)}
+            if extra:
+                r.problems.append(f"{f['table']}.{c}: values not allowed by the spec: {extra}")
+        r.metrics[f["table"]] = m
+    return r
+
+
+def parse_bound(kind: str, text: str) -> Any:
+    if kind == "numeric":
+        return Decimal(text)
+    if kind == "timestamp":
+        return dt.datetime.fromisoformat(text)
+    return dt.date.fromisoformat(text)
+
+
+# --------------------------------------------------------------------------- DQ7 manifest validity
+
+
+def dq7(ctx: Context) -> GateResult:
+    r = GateResult("DQ7", "pass")
+    built = build_manifest(path_of(ctx.cfg, "spec_dir"))
+    r.problems += validate_manifest(built)
+    on_disk = path_of(ctx.cfg, "truth_dir") / "manifest.json"
+    if not on_disk.exists():
+        r.problems.append(f"{on_disk.relative_to(ROOT)} missing (run make estate)")
+    else:
+        disk = json.loads(on_disk.read_text(encoding="utf-8"))
+        r.problems += validate_manifest({k: v for k, v in disk.items() if k != "generator"})
+        if disk.get("content_sha256") != built["content_sha256"]:
+            r.problems.append(
+                "truth/manifest.json is stale: it does not match the current spec (run make estate)"
+            )
+    r.metrics["content_sha256"] = built["content_sha256"]
+    return r
+
+
+GATES: dict[str, Callable[[Context], GateResult]] = {
+    "DQ1": dq1,
+    "DQ2": dq2,
+    "DQ3": dq3,
+    "DQ4": dq4,
+    "DQ5": dq5,
+    "DQ6": dq6,
+    "DQ7": dq7,
+}
+NEEDS_WAREHOUSE = {"DQ2", "DQ3", "DQ4", "DQ5", "DQ6"}
+
+
+# --------------------------------------------------------------------------- report
+
+
+def data_version(sources: dict[str, Any]) -> str:
+    text = "\n".join(f"{f['name']}:{f['sha256']}" for f in sorted(sources["files"], key=lambda f: f["name"]))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def drift(previous: dict[str, Any] | None, current: dict[str, Any]) -> list[str]:
+    """Row-count and null-count changes since the last full report (reported, not failed)."""
+    if previous is None:
+        return ["no previous report"]
+    out = []
+    prev = {g["gate"]: g["metrics"] for g in previous["gates"]}
+    cur = {g["gate"]: g["metrics"] for g in current["gates"]}
+    for table, m in cur.get("DQ6", {}).items():
+        old = prev.get("DQ6", {}).get(table, {})
+        if old and old.get("rows") != m.get("rows"):
+            out.append(f"{table}: rows {old.get('rows')} -> {m.get('rows')}")
+    for table, cols in cur.get("DQ3", {}).items():
+        for c, s in cols.items():
+            old = prev.get("DQ3", {}).get(table, {}).get(c)
+            if old and old["nulls"] != s["nulls"]:
+                out.append(f"{table}.{c}: nulls {old['nulls']} -> {s['nulls']}")
+    return out or ["no drift"]
+
+
+def git_state() -> dict[str, Any]:
+    head = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, cwd=ROOT, check=False)
+    dirty = subprocess.run(
+        ["git", "status", "--porcelain"], capture_output=True, text=True, cwd=ROOT, check=False
+    )
+    return {"commit": head.stdout.strip() or None, "dirty": bool(dirty.stdout.strip())}
+
+
+def run_audit(cfg: Config, gates: list[str]) -> dict[str, Any]:
+    sources = yaml.safe_load((path_of(cfg, "spec_dir") / "sources.yaml").read_text(encoding="utf-8"))
+    conn = psycopg.connect(warehouse_dsn(cfg)) if NEEDS_WAREHOUSE & set(gates) else None
+    ctx = Context(cfg, sources, conn)
+    results = []
+    try:
+        for g in gates:
+            if g not in GATES:
+                results.append(GateResult(g, "not-built", [f"{g} is not built yet (see docs/ROADMAP.md)"]))
+                continue
+            started = time.perf_counter()
+            try:
+                res = GATES[g](ctx)
+            except (psycopg.Error, OSError, ValueError) as exc:
+                res = GateResult(g, "fail", [f"{type(exc).__name__}: {exc}"])
+            res.status = "fail" if res.problems else "pass"
+            res.seconds = round(time.perf_counter() - started, 2)
+            results.append(res)
+    finally:
+        if conn is not None:
+            conn.close()
+    return {
+        "generated_at": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
+        "git": git_state(),
+        "spec_sha256": spec_sha256(path_of(cfg, "spec_dir")),
+        "data_version": data_version(sources),
+        "gates_requested": gates,
+        "gates": [asdict(r) for r in results],
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--gates", default=",".join(ALL_GATES), help="comma-separated, e.g. DQ1,DQ2")
+    args = ap.parse_args(argv)
+    gates = [g.strip().upper() for g in args.gates.split(",") if g.strip()]
+    unknown = [g for g in gates if g not in ALL_GATES]
+    if unknown:
+        print(f"unknown gates: {unknown}")
+        return 2
+    cfg = load_config()
+    report = run_audit(cfg, gates)
+    out_dir = path_of(cfg, "results_dir") / "data-audit"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    full = gates == list(ALL_GATES)
+    previous_files = sorted(p for p in out_dir.glob("*.json") if not p.stem.endswith("_partial"))
+    previous = json.loads(previous_files[-1].read_text(encoding="utf-8")) if previous_files else None
+    report["drift_vs_previous"] = drift(previous, report) if full else ["partial run: drift not computed"]
+    stamp = report["generated_at"].replace(":", "").replace("-", "")
+    commit = (report["git"]["commit"] or "nocommit")[:7]
+    out = out_dir / f"{stamp}_{commit}{'' if full else '_partial'}.json"
+    out.write_text(
+        json.dumps(report, indent=1, ensure_ascii=False, default=str) + "\n", encoding="utf-8", newline="\n"
+    )
+
+    for g in report["gates"]:
+        secs = g["seconds"]
+        print(f"{g['status'].upper():9} {g['gate']}" + (f" ({secs}s)" if secs is not None else ""))
+        for p in g["problems"][:20]:
+            print(f"          {p}")
+    for d in report["drift_vs_previous"]:
+        print(f"drift     {d}")
+    failed = [g["gate"] for g in report["gates"] if g["status"] != "pass"]
+    print(f"report    {out.relative_to(ROOT)}")
+    print("PASS" if not failed else f"FAIL ({', '.join(failed)})")
+    return 0 if not failed else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

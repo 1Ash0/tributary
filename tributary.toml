@@ -36,3 +36,15 @@ airflow_key_packages = [
   "openlineage-sql",
   "sqlalchemy",
 ]
+
+[warehouse]
+# Postgres from docker-compose.yml (service `warehouse`). Local only; trust auth, no password.
+host = "127.0.0.1"
+port = 54329
+dbname = "estate"
+user = "estate"
+compose_service = "warehouse"
+
+[audit]
+# Data cards DQ1 checks: every source the Estate uses so far. Add a card here when a source joins the Estate.
+cards = ["docs/data_cards/olist.md", "docs/data_cards/faker.md"]

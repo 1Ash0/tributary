@@ -13,14 +13,17 @@ else
   BOOT_PY := python3
 endif
 
-.PHONY: help setup setup-python check lint types test drift estate run score data-audit web
+.PHONY: help setup setup-python warehouse check lint types test test-integration drift estate data-audit run score web
 
 help:
 	@echo "setup        build pinned Python envs and verify pinned Docker images (needs Docker running)"
 	@echo "setup-python Python envs only"
 	@echo "check        lint + types + offline tests + drift (spec references, pins)"
-	@echo "estate       build the Estate; so far only the truth manifest (M1 slice 2) and its DQ7 check"
-	@echo "run score data-audit web: not built yet (M1/M6)"
+	@echo "warehouse    start the Postgres service (docker compose)"
+	@echo "estate       build the Estate: raw load + truth manifest so far (M1 slices 2-3a)"
+	@echo "data-audit   every DQ gate; fails while any gate fails or is not built (DQ1-DQ7 built)"
+	@echo "test-integration  tests that need Docker and raw/olist"
+	@echo "run score web: not built yet (M1/M6)"
 
 setup:
 	$(BOOT_PY) -m tools.setup_env
@@ -41,17 +44,27 @@ types:
 test:
 	$(PY) -m pytest -m "not docker" -q
 
+test-integration: warehouse
+	$(PY) -m pytest -m docker -q
+
+warehouse:
+	docker compose up -d --wait warehouse
+
 # "Schema drift" for now: spec references (DQ7 subset) and installed packages vs docs/pins/.
 # Warehouse schema drift against the spec joins this target when the Estate generator exists.
 drift:
 	$(PY) -m estate.checks.spec_refs estate/spec
 	$(BOOT_PY) -m tools.setup_env --verify-only --skip-docker
 
-# Grows slice by slice (M1): raw load and PII (slice 3), dbt and DQ8 (slice 4), Dags (slice 5).
-estate:
+# Grows slice by slice (M1): PII (slice 3b), dbt and DQ8 (slice 4), Dags (slice 5).
+estate: warehouse
+	$(PY) -m estate.load.raw
 	$(PY) -m estate.generator.manifest
-	@echo "make estate: truth manifest only; raw load, PII, dbt and Dags are not built yet" >&2
+	@echo "make estate: raw load and truth manifest only; PII, dbt and Dags are not built yet" >&2
 
-run score data-audit web:
-	@echo "make $@: not built yet; see docs/ROADMAP.md (M1 builds run, score, data-audit; M6 builds web)" >&2
+data-audit: warehouse
+	$(PY) -m estate.checks.data_audit
+
+run score web:
+	@echo "make $@: not built yet; see docs/ROADMAP.md (M1 builds run and score; M6 builds web)" >&2
 	@exit 1

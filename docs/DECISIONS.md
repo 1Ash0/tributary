@@ -186,3 +186,16 @@ Decision:
 5. **Hashes**: `content_sha256` covers everything except the generator block (commit and dirty flag), so DQ11 compares content across commits. The spec hash normalises line endings.
 6. Coverage tags (`ol_coverage`) are hypotheses, not truth, and are left out of the manifest.
 Consequences: first build 2026-12-11: 29 datasets, 131 column edges, 31 indirect edges, 49 table edges, 9 PII locations, 16 tasks, content hash e5896a45f513e15233bb0129ea4cf5f7cf78421ba6e458262ab7a4d73f53b0e4. The hash changes whenever the spec changes; that is intended.
+
+## ADR-014: Raw layer storage and the data audit's contract
+Date: 2026-12-11
+Status: accepted 2026-12-11 (M1 slice 3a)
+Context: Rule 4 requires raw data stored unchanged with a link to its source. DATA.md §4 says gate failures block.
+Decision:
+1. **Warehouse service:** Postgres 16.16 by digest in `docker-compose.yml`, bound to 127.0.0.1:54329, trust auth (no password exists, so none can leak), 768 MB memory cap.
+2. **Raw tables are all `text`** in declared column order, loaded with `COPY FROM STDIN (FORMAT csv, HEADER true)` from the unmodified file bytes. Casting happens in staging. An unquoted empty field is NULL; quoted empty fields would stay `''` (none exist).
+3. **Source link:** `raw._load_log` records table, file, sha256, row count and loader commit per load. The loader refuses a file whose hash or header differs from `sources.yaml`, and refuses a load whose row count differs. Rows carry no per-row offset column, because adding one would change the raw table; the table-to-file link plus DQ2's full round trip is the provenance.
+4. **DQ2 is a multiset check:** every source record must be in the warehouse exactly once and nothing else, checked by an order-independent hash (sum of per-record sha256 mod 2^256, plus count). Physical row order is not data: an UPDATE can move a row, and an ordered comparison failed the restored table in the first test design.
+5. **`make data-audit` fails while any gate is not built.** DQ1 to DQ7 are built; DQ8 to DQ12 report NOT-BUILT, so the audit fails until M1 adds them (DQ9, DQ10 and DQ12 later still). Rule 2 therefore still forbids using the Estate in any experiment. `--gates` runs a subset for development and writes reports marked `_partial`, which drift comparison ignores.
+6. Every report goes to `results/data-audit/` with commit, dirty flag, spec hash, data version hash and per-gate timing.
+Consequences: DQ2 takes about 26 s for 1.55 M records (it hashes each record twice); acceptable for a gate that runs per build. A first DQ5 draft used a correlated NOT EXISTS inside FILTER and ran over ten minutes; it is now a hash anti-join (0.4 s), and gate timings are in every report so a slow gate is visible.

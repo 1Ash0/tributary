@@ -57,3 +57,4 @@ Work Claude Code did while a required gate was open (ADR-011). Newest last.
 | 2026-12-11 | Applied spec decisions D1 to D8, added `mart.kpi_snapshot` and `ops.row_count_log`, wrote `spec_reference_check.py` | M0 | G04, G09 |
 | 2026-12-11 | M1 slice 1: `make setup` / `make check`, `tools/setup_env.py`, `estate/checks/spec_refs.py` with tests | M1 | G04, G09 (spec check is C1); setup itself needs no open gate |
 | 2026-12-11 | M1 slice 2: truth manifest generator (`estate/generator/manifest.py`), DQ7 manifest validity, DQ11 manifest determinism | M1 | G04, G09 |
+| 2026-12-11 | M1 slice 3a: Postgres service, lossless raw load, DQ1 to DQ6 audit on raw | M1 | G04, G07, G09 |
