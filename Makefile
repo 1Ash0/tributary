@@ -7,9 +7,11 @@ SHELL := bash
 
 ifeq ($(OS),Windows_NT)
   PY := .venvs/core/Scripts/python.exe
+  DBT := .venvs/dbt/Scripts/dbt.exe
   BOOT_PY := python
 else
   PY := .venvs/core/bin/python
+  DBT := .venvs/dbt/bin/dbt
   BOOT_PY := python3
 endif
 
@@ -20,7 +22,7 @@ help:
 	@echo "setup-python Python envs only"
 	@echo "check        lint + types + offline tests + drift (spec references, pins)"
 	@echo "warehouse    start the Postgres service (docker compose)"
-	@echo "estate       build the Estate: raw load, synthetic PII, truth manifest so far (M1 slices 2-3b)"
+	@echo "estate       build the Estate without Airflow: raw load, PII, dbt, task SQL, truth manifest"
 	@echo "data-audit   every DQ gate; fails while any gate fails or is not built (DQ1-DQ7 built)"
 	@echo "test-integration  tests that need Docker and raw/olist"
 	@echo "run score web: not built yet (M1/M6)"
@@ -56,12 +58,13 @@ drift:
 	$(PY) -m estate.checks.spec_refs estate/spec
 	$(BOOT_PY) -m tools.setup_env --verify-only --skip-docker
 
-# Grows slice by slice (M1): dbt and DQ8 (slice 4), Dags (slice 5).
+# Slice 5 adds the same steps as Airflow Dags (make run).
 estate: warehouse
 	$(PY) -m estate.load.raw
 	$(PY) -m estate.pii.inject
+	$(DBT) build --project-dir estate/dbt --profiles-dir estate/dbt --quiet
+	$(PY) -m estate.tasks
 	$(PY) -m estate.generator.manifest
-	@echo "make estate: raw load, PII and truth manifest; dbt and Dags are not built yet" >&2
 
 data-audit: warehouse
 	$(PY) -m estate.checks.data_audit

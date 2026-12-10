@@ -1,0 +1,21 @@
+# The Estate's dbt project (M1 slice 4). Every model implements exactly the column derivations in
+# estate/spec/models.yaml; DQ8 (estate/checks/perturbation.py) verifies that by perturbation.
+name: estate
+version: "1.0.0"
+config-version: 2
+profile: estate
+model-paths: ["models"]
+macro-paths: ["macros"]
+target-path: "target"
+clean-targets: ["target", "logs"]
+flags:
+  send_anonymous_usage_stats: false
+  use_colors: false
+models:
+  estate:
+    staging:
+      +schema: stg
+      +materialized: view
+    marts:
+      +schema: mart
+      +materialized: table

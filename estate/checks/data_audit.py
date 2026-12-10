@@ -5,7 +5,8 @@
 
 Built so far: DQ1 to DQ6 on the raw Olist layer and the synthetic PII tables, DQ7 on the truth manifest,
 DQ11 on the manifest and PII (staging and marts join in slice 4).
-Not built yet: DQ8 (slice 4), DQ9 (C9), DQ10 (M5), DQ12 (annotation).
+DQ8 by perturbation over dbt and task SQL (slice 4).
+Not built yet: DQ9 (C9), DQ10 (M5), DQ12 (annotation).
 Every run writes a JSON report to <results_dir>/data-audit/ with the commit, spec hash and data version.
 """
 
@@ -31,6 +32,7 @@ from psycopg import sql
 
 from estate.checks.determinism import COVERS, PENDING, fingerprint_in_subprocess
 from estate.checks.manifest_validity import validate_manifest
+from estate.checks.perturbation import run_dq8
 from estate.generator.manifest import build_manifest, spec_sha256
 from estate.load.raw import file_sha256
 from estate.pii.generate import check_faker_version, rows_sha256
@@ -415,6 +417,24 @@ def dq7(ctx: Context) -> GateResult:
     return r
 
 
+# --------------------------------------------------------------------------- DQ8 truth verification
+
+
+def dq8(ctx: Context) -> GateResult:
+    assert ctx.conn is not None
+    r = GateResult("DQ8", "pass")
+    res = run_dq8(ctx.cfg, ctx.conn)
+    for o in res["outcomes"]:
+        for m in o.missing_edges:
+            r.problems.append(f"{o.source} changed {m}, which the manifest does not reach (missing edge)")
+        for f in o.false_edges:
+            r.problems.append(f"{o.source} never changed {f}, which the manifest reaches by value edges (false edge)")
+        r.metrics[o.source] = {"observed": sorted(o.observed), "by_mode": o.by_mode, "seconds": o.seconds}
+    r.problems += res["sample_problems"]
+    r.metrics["_summary"] = {"sources": len(res["outcomes"]), "columns": res["baseline_columns"], "seconds": res["seconds"]}
+    return r
+
+
 # --------------------------------------------------------------------------- DQ11 determinism
 
 
@@ -442,9 +462,10 @@ GATES: dict[str, Callable[[Context], GateResult]] = {
     "DQ5": dq5,
     "DQ6": dq6,
     "DQ7": dq7,
+    "DQ8": dq8,
     "DQ11": dq11,
 }
-NEEDS_WAREHOUSE = {"DQ2", "DQ3", "DQ4", "DQ5", "DQ6", "DQ11"}
+NEEDS_WAREHOUSE = {"DQ2", "DQ3", "DQ4", "DQ5", "DQ6", "DQ8", "DQ11"}
 
 
 # --------------------------------------------------------------------------- report

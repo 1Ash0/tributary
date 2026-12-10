@@ -1,0 +1,17 @@
+version: 2
+# Grain tests from estate/spec/models.yaml (`grain`). Staging grains are tested in ../staging/schema.yml.
+models:
+  - name: dim_customers
+    columns: [{name: customer_id, data_tests: [unique, not_null]}]
+  - name: fct_order_items
+    data_tests: [{unique_combination: {arguments: {columns: [order_id, order_item_id]}}}]
+  - name: fct_orders
+    columns: [{name: order_id, data_tests: [unique, not_null]}]
+  - name: customer_orders
+    columns: [{name: customer_unique_id, data_tests: [unique, not_null]}]
+  - name: seller_performance
+    columns: [{name: seller_id, data_tests: [unique, not_null]}]
+  - name: customer_contact_list
+    columns: [{name: customer_unique_id, data_tests: [unique, not_null]}]
+  - name: monthly_kpis
+    columns: [{name: month, data_tests: [unique, not_null]}]

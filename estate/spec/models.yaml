@@ -1,8 +1,10 @@
-# estate/spec/models.yaml  (DRAFT, M0)
+# estate/spec/models.yaml  (M0 draft; implemented by estate/dbt and estate/sql in M1 slice 4)
 # Staging and mart tables with COLUMN-LEVEL derivations. This file is the source of truth for the truth manifest:
 #   every column lists its inputs and a transformation type from DATA.md section 3.2:
 #   identity | transformation | aggregation | filter | join | window | conditional
 # `filter` and `join` are indirect dependencies (they shape which rows exist, not the value); they are listed under `indirect`.
+# `group_by` (added 2026-12-11, ADR-019): a GROUP BY or PARTITION BY key decides which rows are combined; DQ8 found
+#   these dependencies (e.g. customer_unique_id -> orders_count) and the taxonomy had no type for them.
 # Generator rule: the dbt/SQL it writes must implement exactly these derivations; DQ8 (perturbation testing) then checks it.
 spec_version: 0
 engine: postgres-16
@@ -155,7 +157,7 @@ models:
       - {name: purchase_ts,           inputs: [stg.orders.purchase_ts],            type: identity}
       - {name: delivered_customer_ts, inputs: [stg.orders.delivered_customer_ts],  type: identity}
       - {name: estimated_delivery_ts, inputs: [stg.orders.estimated_delivery_ts],  type: identity}
-      - {name: item_count,            inputs: [stg.order_items.order_item_id],     type: aggregation, expr: "count(order_item_id)"}
+      - {name: item_count,            inputs: [stg.order_items.order_item_id],     type: aggregation, expr: "count(order_item_id); 0 for an order with no items", decision: "2026-12-11 slice 4: coalesce to 0 (775 orders have no items)"}
       - {name: items_value,           inputs: [stg.order_items.price],             type: aggregation, expr: "sum(price)"}
       - {name: freight_total,         inputs: [stg.order_items.freight_value],     type: aggregation, expr: "sum(freight_value)"}
       - {name: payment_total,         inputs: [stg.payments.payment_value],        type: aggregation, expr: "sum(payment_value)"}
@@ -177,7 +179,9 @@ models:
       - {name: first_purchase_ts,  inputs: [mart.fct_orders.purchase_ts],        type: aggregation, expr: "min(purchase_ts)"}
       - {name: last_purchase_ts,   inputs: [mart.fct_orders.purchase_ts],        type: aggregation, expr: "max(purchase_ts)"}
       - {name: is_repeat,          inputs: [mart.fct_orders.order_id],           type: conditional, expr: "case when count(distinct order_id) > 1 then true else false end"}
-    indirect: [{type: filter, inputs: [mart.fct_orders.counts_for_gmv], expr: "where counts_for_gmv = 1"}]
+    indirect:
+      - {type: filter, inputs: [mart.fct_orders.counts_for_gmv], expr: "where counts_for_gmv = 1"}
+      - {type: group_by, inputs: [mart.fct_orders.customer_unique_id], decision: "2026-12-11 DQ8"}
   - name: mart.seller_performance
     materialized: table
     grain: [seller_id]
@@ -186,11 +190,11 @@ models:
     columns:
       - {name: seller_id,           inputs: [stg.sellers.seller_id],                                  type: identity}
       - {name: seller_state,        inputs: [stg.sellers.state],                                      type: identity}
-      - {name: items_sold,          inputs: [mart.fct_order_items.order_item_id],                     type: aggregation, expr: "count(*)"}
+      - {name: items_sold,          inputs: [mart.fct_order_items.order_item_id],                     type: aggregation, expr: "count(order_item_id) over counted orders", decision: "2026-12-11 slice 4: was count(*), which reads no column, so the declared edge would be false"}
       - {name: gmv,                 inputs: [mart.fct_order_items.price],                             type: aggregation, expr: "sum(price) over counted orders"}
       - {name: avg_review_score,    inputs: [mart.fct_orders.avg_review_score],                       type: aggregation, expr: "avg(avg_review_score) over distinct (seller_id, order_id)", decision: "D5 2026-12-11: one vote per order, not per item"}
       - {name: late_delivery_rate,  inputs: [mart.fct_orders.is_late],                                type: aggregation, expr: "avg(is_late) over distinct (seller_id, order_id) with a delivery date", decision: "D5 2026-12-11: one vote per order; in an order with several sellers every seller gets the order's lateness"}
-      - {name: state_gmv_rank,      inputs: [mart.fct_order_items.price, stg.sellers.state],          type: window, expr: "rank() over (partition by seller_state order by gmv desc)"}
+      - {name: state_gmv_rank,      inputs: [mart.fct_order_items.price, stg.sellers.state],          type: window, expr: "rank() over (partition by seller_state order by gmv desc nulls last)", decision: "2026-12-11 slice 4: nulls last; Postgres sorts nulls first in desc, which ranked sellers with no sales first"}
     indirect:
       - {type: join,   inputs: [mart.fct_order_items.order_id, mart.fct_orders.order_id, mart.fct_order_items.seller_id, stg.sellers.seller_id]}
       - {type: filter, inputs: [mart.fct_orders.counts_for_gmv]}
@@ -206,7 +210,9 @@ models:
       - {name: email,              inputs: [mart.dim_customers.email, mart.fct_orders.purchase_ts, mart.dim_customers.customer_id],     type: window, pii: true, origin: synthetic, expr: "first_value(email) over (...)"}
       - {name: phone,              inputs: [mart.dim_customers.phone, mart.fct_orders.purchase_ts, mart.dim_customers.customer_id],     type: window, pii: true, origin: synthetic, expr: "first_value(phone) over (...)"}
       - {name: last_order_ts,      inputs: [mart.fct_orders.purchase_ts],                               type: aggregation, expr: "max(purchase_ts)"}
-    indirect: [{type: join, inputs: [mart.dim_customers.customer_id, mart.fct_orders.customer_id]}]
+    indirect:
+      - {type: join, inputs: [mart.dim_customers.customer_id, mart.fct_orders.customer_id]}
+      - {type: group_by, inputs: [mart.dim_customers.customer_unique_id], expr: "partition by customer_unique_id", decision: "2026-12-11 DQ8"}
   - name: mart.monthly_kpis
     materialized: table
     grain: [month]
@@ -216,16 +222,18 @@ models:
     columns:
       - {name: month,                inputs: [mart.fct_orders.purchase_ts],                   type: transformation, expr: "date_trunc('month', purchase_ts)"}
       - {name: gmv,                  inputs: [mart.fct_orders.items_value, mart.fct_orders.counts_for_gmv], type: aggregation}
-      - {name: orders,               inputs: [mart.fct_orders.order_id],                      type: aggregation, expr: "count(*) of all orders, any status"}
-      - {name: aov,                  inputs: [mart.fct_orders.items_value, mart.fct_orders.order_id, mart.fct_orders.counts_for_gmv], type: aggregation}
+      - {name: orders,               inputs: [mart.fct_orders.order_id],                      type: aggregation, expr: "count(order_id) of all orders, any status", decision: "2026-12-11 slice 4: was count(*), which reads no column"}
+      - {name: aov,                  inputs: [mart.fct_orders.items_value, mart.fct_orders.order_id, mart.fct_orders.counts_for_gmv, mart.fct_orders.item_count], type: aggregation, expr: "sum(items_value) / count(order_id) over counted orders with item_count > 0", decision: "2026-12-11 slice 4: item_count added, as in metric aov"}
       - {name: late_delivery_rate,   inputs: [mart.fct_orders.is_late, mart.fct_orders.counts_for_gmv], type: aggregation, expr: "avg(is_late) where delivered and counts_for_gmv = 1, by purchase month (D2)"}
       - {name: repeat_purchase_rate, inputs: [mart.customer_orders.is_repeat, mart.customer_orders.first_purchase_ts], type: aggregation, expr: "avg(is_repeat) over customers whose first counted purchase falls in the month", decision: "D6 2026-12-11: first-purchase cohort"}
       - {name: avg_review_score,     inputs: [stg.reviews.review_score],                      type: aggregation, expr: "avg(review_score) over reviews, by the reviewed order's purchase month", decision: "D4 2026-12-11: over reviews, so it equals metric review_score; was an average of per-order averages"}
     indirect:
       - {type: join, inputs: [stg.reviews.order_id, mart.fct_orders.order_id]}
-      - {type: join, inputs: [mart.fct_orders.customer_unique_id, mart.customer_orders.customer_unique_id]}
+      - {type: group_by, inputs: [mart.fct_orders.purchase_ts, mart.customer_orders.first_purchase_ts], expr: "group by month; cohorts by first purchase month", decision: "2026-12-11 DQ8"}
+      - {type: join, inputs: [mart.fct_orders.purchase_ts, mart.customer_orders.first_purchase_ts], decision: "2026-12-11 slice 4: cohorts join on month; was a join on customer_unique_id, which the SQL never does"}
   - name: mart.category_daily
     materialized: incremental_merge       # maintained by a MERGE statement (annotation edge case)
+    built_by: estate_category_merge.merge_category_daily   # added 2026-12-11 slice 4: SQL task, not dbt (pipelines.yaml)
     grain: [day, category_en]
     from: [mart.fct_order_items, mart.fct_orders]
     constructs: [merge, aggregation, join]
@@ -233,9 +241,10 @@ models:
       - {name: day,         inputs: [mart.fct_orders.purchase_ts],      type: transformation, expr: "cast(purchase_ts as date)"}
       - {name: category_en, inputs: [mart.fct_order_items.category_en], type: identity}
       - {name: gmv,         inputs: [mart.fct_order_items.price],       type: aggregation, expr: "sum(price) over counted orders"}
-      - {name: items,       inputs: [mart.fct_order_items.order_item_id], type: aggregation, expr: "count(*) over counted orders"}
+      - {name: items,       inputs: [mart.fct_order_items.order_item_id], type: aggregation, expr: "count(order_item_id) over counted orders", decision: "2026-12-11 slice 4: was count(*)"}
     indirect:
       - {type: join,   inputs: [mart.fct_order_items.order_id, mart.fct_orders.order_id]}
+      - {type: group_by, inputs: [mart.fct_orders.purchase_ts, mart.fct_order_items.category_en], expr: "group by day, category_en (the MERGE key)", decision: "2026-12-11 DQ8"}
       - {type: filter, inputs: [mart.fct_orders.counts_for_gmv], expr: "where counts_for_gmv = 1", decision: "D3 2026-12-11: without it gmv included 549 canceled/unavailable items and contradicted the GMV glossary link"}
 
   # ---------------------------------------------------------------- tables written by Airflow tasks, not dbt (D7, 2026-12-11)

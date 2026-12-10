@@ -11,7 +11,7 @@ import json
 from typing import Any
 
 TRANSFORM_TYPES = frozenset({"identity", "transformation", "aggregation", "filter", "join", "window", "conditional"})
-INDIRECT_TYPES = frozenset({"filter", "join"})
+INDIRECT_TYPES = frozenset({"filter", "join", "group_by"})  # group_by: ADR-019
 
 
 def _content_hash(manifest: dict[str, Any]) -> str:

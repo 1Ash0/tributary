@@ -40,7 +40,7 @@ Status column: `verified` means checked during design; `verify-M0` means availab
 
 ### 3.2 Truth manifest
 `truth/manifest.json`, generated, never hand-edited. Contains:
-- table-level and column-level lineage edges, each with transformation type (`identity`, `transformation`, `aggregation`, `filter`, `join`, `window`, `conditional`)
+- table-level and column-level lineage edges, each with transformation type (`identity`, `transformation`, `aggregation`, `filter`, `join`, `window`, `conditional`); indirect edges (`filter`, `join`, `group_by`, ADR-019) record columns that shape which rows exist or are combined
 - PII locations and their propagation targets
 - glossary term → column links
 - metric definitions as SQL

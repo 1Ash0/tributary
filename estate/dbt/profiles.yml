@@ -1,0 +1,13 @@
+# Local warehouse only (trust auth, no password exists). Inside Airflow the env vars point at the compose service.
+estate:
+  target: local
+  outputs:
+    local:
+      type: postgres
+      host: "{{ env_var('ESTATE_PG_HOST', '127.0.0.1') }}"
+      port: "{{ env_var('ESTATE_PG_PORT', '54329') | as_number }}"
+      user: estate
+      password: ""
+      dbname: "{{ env_var('ESTATE_PG_DB', 'estate') }}"
+      schema: public
+      threads: 2

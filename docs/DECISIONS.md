@@ -227,3 +227,25 @@ Decision:
 5. **Storage:** `pii.*` tables are separate from `raw.*` (raw stays unchanged, rule 4), all `text not null`, primary key on the id, replaced in one transaction per table. `pii._injection_log` records rows, content hash, Faker version, locale, seed and writer.
 6. **Checks:** DQ2 (schema, content equals last logged hash), DQ3 (no null or empty), DQ4 (key and unique columns), DQ5 (ids match the source both ways), DQ6 (row counts), and DQ11 (two fresh processes with different PYTHONHASHSEED produce identical manifest and PII hashes, and the warehouse equals a fresh generation).
 Consequences: one module (`estate.pii.generate`) serves `make estate` and, in slice 5, the Airflow PII tasks, so both write identical values. DQ11 takes about 25 s because it regenerates 102,536 rows twice.
+
+## ADR-017: dbt models, task SQL, and DQ8 by transactional perturbation
+Date: 2026-12-11
+Status: accepted 2026-12-11 (M1 slice 4)
+Context: T2 truth must be "known by construction and verified by perturbation" (DATA.md §1, §4 DQ8).
+Decision:
+1. **SQL is hand-written, not generated** from `models.yaml`: the spec gives derivations in words. dbt builds the 15 models `estate_dbt_build` declares (8 staging views, 7 mart tables) with grain tests; `mart.category_daily` (MERGE), `mart.kpi_snapshot` (multi-statement) and `ops.row_count_log` (parameterized insert) are task SQL in `estate/sql` and `estate.tasks`, shared with the slice-5 Dags. `make estate` runs them all without Airflow.
+2. **DQ8 runs the real code:** dbt's compiled SQL and the task SQL, in one transaction per perturbation that always rolls back. Every source column the manifest uses is perturbed (not a sample): a value shift on ~1/4 of rows and NULLs on another ~1/8 (skipped for primary keys); categorical columns are shifted once per rotation offset.
+3. **Verdict:** a column that changed but is unreachable in the manifest is a missing edge; a column reachable by value edges that never changed is a false edge. Either fails DQ8. Columns with no inputs are not compared. Two unperturbed rebuilds must agree first.
+4. **Spec corrections found while implementing** (dated in `models.yaml`): `count(*)` became `count(column)` in three places, because `count(*)` reads no column and the declared edge was false; AOV gained `item_count` as in its metric; a monthly KPI join edge that the SQL never does was replaced by the real month join; `state_gmv_rank` sorts nulls last; `category_daily` is marked as built by its SQL task, not dbt.
+Consequences: DQ8 takes about 17 minutes (50 source columns, about 8 s per rebuild; first full pass 2026-12-11). A perturbation can mask a true dependency by coincidence; the two modes and the rotations reduce that, and any remaining false-edge report is investigated, never silenced without a dated note.
+
+## ADR-019: `group_by` indirect dependencies; DQ8 compares column multisets
+Date: 2026-12-11
+Status: accepted 2026-12-11 (M1 slice 4, from the first full DQ8 sweep)
+Context: The first full DQ8 sweep reported 57 disagreements. About 45 came from DQ8 itself: hashes ordered rows by grain, so perturbing a key reordered rows and "changed" every sibling column. The rest were real: GROUP BY and PARTITION BY keys decide which rows are combined (customer_unique_id -> customer_orders.orders_count and the contact-list pick; category_en and purchase_ts -> category_daily sums), and the DATA.md §3.2 taxonomy had no type for that.
+Decision:
+1. New indirect type **`group_by`** beside `filter` and `join`, used for GROUP BY and PARTITION BY keys that are not already value inputs. Added to customer_orders, customer_contact_list, category_daily and monthly_kpis. DQ7 accepts it.
+2. DQ8 hashes each column as a **multiset** (values sorted, row position ignored). Which row a value sits on is row shape, which indirect edges cover; regrouping still changes aggregated or windowed values, so group_by dependencies remain visible.
+3. DQ8 does not rerun PII injection, so `pii.*` columns are not DQ8 expectations; DQ2 and DQ11 verify them.
+Result: second full sweep PASS (50 source columns, 0 missing, 0 false edges). DATA.md §3.2 should list `group_by` (done in the same change).
+Consequences: annotation guidelines (T1) must include group_by edges; the question bank can ask about them.

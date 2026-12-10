@@ -1,0 +1,19 @@
+version: 2
+# Grain tests from estate/spec/models.yaml (`grain`).
+models:
+  - name: orders
+    columns: [{name: order_id, data_tests: [unique, not_null]}]
+  - name: order_items
+    data_tests: [{unique_combination: {arguments: {columns: [order_id, order_item_id]}}}]
+  - name: payments
+    data_tests: [{unique_combination: {arguments: {columns: [order_id, payment_sequential]}}}]
+  - name: reviews
+    data_tests: [{unique_combination: {arguments: {columns: [review_id, order_id]}}}]
+  - name: products
+    columns: [{name: product_id, data_tests: [unique, not_null]}]
+  - name: category_translation
+    columns: [{name: product_category_name, data_tests: [unique, not_null]}]
+  - name: customers
+    columns: [{name: customer_id, data_tests: [unique, not_null]}]
+  - name: sellers
+    columns: [{name: seller_id, data_tests: [unique, not_null]}]
