@@ -19,7 +19,8 @@ help:
 	@echo "setup        build pinned Python envs and verify pinned Docker images (needs Docker running)"
 	@echo "setup-python Python envs only"
 	@echo "check        lint + types + offline tests + drift (spec references, pins)"
-	@echo "estate run score data-audit web: not built yet (M1/M6)"
+	@echo "estate       build the Estate; so far only the truth manifest (M1 slice 2) and its DQ7 check"
+	@echo "run score data-audit web: not built yet (M1/M6)"
 
 setup:
 	$(BOOT_PY) -m tools.setup_env
@@ -46,6 +47,11 @@ drift:
 	$(PY) -m estate.checks.spec_refs estate/spec
 	$(BOOT_PY) -m tools.setup_env --verify-only --skip-docker
 
-estate run score data-audit web:
-	@echo "make $@: not built yet; see docs/ROADMAP.md (M1 builds estate, run, score, data-audit; M6 builds web)" >&2
+# Grows slice by slice (M1): raw load and PII (slice 3), dbt and DQ8 (slice 4), Dags (slice 5).
+estate:
+	$(PY) -m estate.generator.manifest
+	@echo "make estate: truth manifest only; raw load, PII, dbt and Dags are not built yet" >&2
+
+run score data-audit web:
+	@echo "make $@: not built yet; see docs/ROADMAP.md (M1 builds run, score, data-audit; M6 builds web)" >&2
 	@exit 1

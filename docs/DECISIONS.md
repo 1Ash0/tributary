@@ -173,3 +173,16 @@ Decision:
 5. Docker image digests are recorded in `docs/pins/images.txt` at the first verified `make setup`; a changed digest under the same tag fails setup.
 Alternatives considered: pin the dev tools in `pyproject.toml` (rejected: two places for versions); take ruff 0.17.7 (rejected: one day old); install GNU make into Git Bash (not needed; mingw32-make works).
 Consequences: dev-tool upgrades follow the same ADR rule as other pins.
+
+## ADR-013: Truth manifest structure
+Date: 2026-12-11
+Status: accepted 2026-12-11 (M1 slice 2; follows DATA.md §3.2 and the accepted spec, ADR-006)
+Context: DATA.md §3.2 lists what `truth/manifest.json` contains but not how edges are formed. Two choices change what scoring counts as true.
+Decision:
+1. **Column edges** come only from `models.yaml` column inputs (plus the key column of each PII table). Each edge carries the output column's transformation type.
+2. **Indirect edges** (join keys, filters) point from an input column to the output **table**, not to each output column. E1 scoring will decide whether and how to expand them (for example, OpenLineage `INDIRECT` field transformations) and must say so in its preregistration.
+3. **Table edges** come from models (`from`), PII injection, raw load (each raw table from its own source file) and, for files written by single-output tasks, from that task's inputs. A Dag task's input/output lists are kept as task-level truth (`tasks`) and do **not** create table edges: the dbt staging task reads 10 tables and writes 8, and a cross product would invent edges such as `raw.orders -> stg.customers`. The first draft of the generator made exactly that mistake (191 table edges instead of 49); a test now guards it.
+4. **PII locations** are the synthetic PII columns and the real free-text columns flagged in `pii.yaml`; propagation follows column edges whose type is in the spec's `carries` list. DQ7 requires every `pii: true` column to be reached from a location and every reached column to be flagged.
+5. **Hashes**: `content_sha256` covers everything except the generator block (commit and dirty flag), so DQ11 compares content across commits. The spec hash normalises line endings.
+6. Coverage tags (`ol_coverage`) are hypotheses, not truth, and are left out of the manifest.
+Consequences: first build 2026-12-11: 29 datasets, 131 column edges, 31 indirect edges, 49 table edges, 9 PII locations, 16 tasks, content hash e5896a45f513e15233bb0129ea4cf5f7cf78421ba6e458262ab7a4d73f53b0e4. The hash changes whenever the spec changes; that is intended.
