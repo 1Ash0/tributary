@@ -26,3 +26,10 @@ Run record: `results/runs/20261210T215519_487569a.json` (all 7 Dags success; 116
 Leads for E1, not conclusions: copy_raw runs 9 COPY statements but reports one output; the hook-based PII
 task logged "3 SQL hook lineage extras" yet its COMPLETE event lists no datasets (check START/RUNNING events
 and the facet layout before saying anything). Scoring belongs to `make score` and the preregistered E1.
+
+## Later the same day: what OpenLineage actually declared (observation, not a result)
+Loading all 246 captured events into the lakehouse (`python -m lakehouse.load_ol`) gives only 14 `extracted-ol`
+edges: 3 table edges and 11 column edges, all from the two SQL tasks of `estate_category_merge`. dbt runs inside
+a Bash task and emits nothing; the PII injectors and COPY emit SQL-hook events without usable lineage. C3 parses
+121 column edges and 46 indirect edges from the same SQL. This is the coverage gap E1/E2 are designed to
+measure; no accuracy is claimed here (E1 not registered).
