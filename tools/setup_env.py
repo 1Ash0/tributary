@@ -123,9 +123,7 @@ def setup_python_envs(cfg: Config, verify_only: bool) -> bool:
         r = run([uv, "pip", "freeze", "--python", str(venv_python(venv))], env)
         installed = parse_pins("\n".join(ln for ln in r.stdout.splitlines() if "==" in ln))
         drift = compare(pinned, installed)
-        print(
-            f"{'ok  ' if drift.clean else 'FAIL'} env {name}: {len(pinned)} pins, {len(installed)} installed"
-        )
+        print(f"{'ok  ' if drift.clean else 'FAIL'} env {name}: {len(pinned)} pins, {len(installed)} installed")
         for line in drift.lines():
             print(f"     {line}")
         ok &= drift.clean
@@ -133,10 +131,7 @@ def setup_python_envs(cfg: Config, verify_only: bool) -> bool:
 
 
 def docker_ok() -> bool:
-    return (
-        shutil.which("docker") is not None
-        and run(["docker", "info", "--format", "{{.ServerVersion}}"]).returncode == 0
-    )
+    return shutil.which("docker") is not None and run(["docker", "info", "--format", "{{.ServerVersion}}"]).returncode == 0
 
 
 def image_digest(image: str) -> str | None:

@@ -7,13 +7,18 @@ generator:
   locale: pt_BR                 # spec choice: matches the Brazilian setting; names are fictional
   seed: 20260101                # fixed; recorded in the truth manifest
   one_value_per_id: true        # same id always gets the same values for a given seed
+  # 2026-12-11 decisions (slice 3b):
+  # - emails use `safe_email` (reserved example.com/.net/.org domains only). `email` and `company_email` can produce
+  #   real domains (seen: viana.net; free-mail providers), so a synthetic address could belong to a real person.
+  # - each row is seeded from sha256(seed | table | id), so a value depends only on (seed, table, id, column order),
+  #   never on row order. `unique: true` collisions are re-drawn deterministically (ids in sorted order, attempt n).
 tables:
   - name: pii.customer_contacts
     key: customer_id            # one row per raw.customers.customer_id (99,441 rows)
     source_keys: raw.customers.customer_id
     columns:
       - {name: full_name,      faker: name,            pii: true, kind: person_name,   origin: synthetic}
-      - {name: email,          faker: email,           pii: true, kind: email,         origin: synthetic, unique: true}
+      - {name: email,          faker: safe_email,      pii: true, kind: email,         origin: synthetic, unique: true}
       - {name: phone,          faker: phone_number,    pii: true, kind: phone,         origin: synthetic}
       - {name: street_address, faker: street_address,  pii: true, kind: postal_address, origin: synthetic}
   - name: pii.seller_contacts
@@ -21,7 +26,7 @@ tables:
     source_keys: raw.sellers.seller_id
     columns:
       - {name: company_name,   faker: company,         pii: false, kind: business_name, origin: synthetic}
-      - {name: contact_email,  faker: company_email,   pii: true,  kind: email,         origin: synthetic, unique: true}
+      - {name: contact_email,  faker: safe_email,      pii: true,  kind: email,         origin: synthetic, unique: true}
       - {name: contact_phone,  faker: phone_number,    pii: true,  kind: phone,         origin: synthetic}
       - {name: street_address, faker: street_address,  pii: true,  kind: postal_address, origin: synthetic}
 real_columns_treated_as_sensitive:    # real columns that are quasi-identifiers; flagged, not synthetic

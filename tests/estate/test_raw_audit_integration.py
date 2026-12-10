@@ -14,11 +14,12 @@ import pytest
 
 from estate.checks.data_audit import run_audit
 from estate.load.raw import load_all
+from estate.pii.inject import inject_all
 from tools.config import load_config, warehouse_dsn
 
 pytestmark = pytest.mark.docker
 TEST_DB = "estate_test"
-GATES = ["DQ2", "DQ3", "DQ4", "DQ5", "DQ6"]
+GATES = ["DQ2", "DQ3", "DQ4", "DQ5", "DQ6", "DQ11"]
 SELLER = "seller_id = '3442f8959a84dea7ee197c632cb2df15'"  # campinas, SP
 
 
@@ -34,6 +35,7 @@ def cfg() -> Iterator[dict[str, Any]]:
     test_cfg = copy.deepcopy(base)
     test_cfg["warehouse"]["dbname"] = TEST_DB
     load_all(test_cfg)
+    inject_all(test_cfg)
     yield test_cfg
     admin.execute(f"drop database if exists {TEST_DB} with (force)")
     admin.close()
@@ -73,7 +75,7 @@ def test_fresh_load_passes(cfg: dict[str, Any]) -> None:
         pytest.param(
             "DQ4",
             f"insert into raw.sellers select * from raw.sellers where {SELLER}",
-            "delete from raw.sellers where ctid = (select max(ctid) from raw.sellers)",
+            f"delete from raw.sellers where ctid = (select max(ctid) from raw.sellers where {SELLER})",
             "raw.sellers key ['seller_id']: 1 duplicate groups",
             id="duplicate-key",
         ),
@@ -91,11 +93,39 @@ def test_fresh_load_passes(cfg: dict[str, Any]) -> None:
             "outside 0.00..13664.08",
             id="out-of-range-and-bad-category",
         ),
+        pytest.param(
+            "DQ2",
+            f"update pii.seller_contacts set contact_phone = contact_phone || '0' where {SELLER}",
+            f"update pii.seller_contacts set contact_phone = left(contact_phone, -1) where {SELLER}",
+            "pii.seller_contacts: table content does not match its last injection log entry",
+            id="pii-value-edited",
+        ),
+        pytest.param(
+            "DQ11",
+            f"update pii.seller_contacts set contact_phone = contact_phone || '0' where {SELLER}",
+            f"update pii.seller_contacts set contact_phone = left(contact_phone, -1) where {SELLER}",
+            "pii.seller_contacts in the warehouse differs from a fresh generation",
+            id="pii-not-reproducible",
+        ),
+        pytest.param(
+            "DQ4",
+            "alter table pii.seller_contacts drop constraint seller_contacts_pkey;"
+            f" insert into pii.seller_contacts select * from pii.seller_contacts where {SELLER}",
+            f"delete from pii.seller_contacts where ctid = (select max(ctid) from pii.seller_contacts where {SELLER});"
+            " alter table pii.seller_contacts add primary key (seller_id)",
+            "DQ4 pii.seller_contacts.seller_id: 1 duplicate values",
+            id="pii-duplicate",
+        ),
+        pytest.param(
+            "DQ5",
+            "insert into pii.seller_contacts values ('no-such-seller', 'x', 'x@example.com', '1', 'x')",
+            "delete from pii.seller_contacts where seller_id = 'no-such-seller'",
+            "DQ5 pii.seller_contacts: 0 source ids without a row, 1 rows without a source id",
+            id="pii-orphan-row",
+        ),
     ],
 )
-def test_planted_defect_is_caught(
-    cfg: dict[str, Any], gate: str, plant: str, undo: str, expected: str
-) -> None:
+def test_planted_defect_is_caught(cfg: dict[str, Any], gate: str, plant: str, undo: str, expected: str) -> None:
     execute(cfg, plant)
     try:
         status, problems = statuses(cfg, [gate])[gate]

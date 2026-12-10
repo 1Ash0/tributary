@@ -62,9 +62,7 @@ def build_manifest(spec_dir: Path) -> Manifest:
     if refs.problems:
         raise ValueError("spec reference check failed:\n" + "\n".join(refs.problems))
     spec = load_spec(spec_dir)
-    sources, pii, models, metrics, pipelines = (
-        spec[k] for k in ("sources", "pii", "models", "metrics", "pipelines")
-    )
+    sources, pii, models, metrics, pipelines = (spec[k] for k in ("sources", "pii", "models", "metrics", "pipelines"))
 
     datasets: list[dict[str, Any]] = []
     column_edges: list[dict[str, str]] = []
@@ -92,8 +90,7 @@ def build_manifest(spec_dir: Path) -> Manifest:
     gen = pii["generator"]
     for t in pii["tables"]:
         cols = [{"name": t["key"]}] + [
-            {"name": c["name"], "pii": bool(c["pii"]), "origin": c["origin"], "kind": c["kind"]}
-            for c in t["columns"]
+            {"name": c["name"], "pii": bool(c["pii"]), "origin": c["origin"], "kind": c["kind"]} for c in t["columns"]
         ]
         datasets.append({"name": t["name"], "layer": "pii", "built_by": "pii-injection", "columns": cols})
         column_edges.append(
@@ -118,9 +115,7 @@ def build_manifest(spec_dir: Path) -> Manifest:
                 col |= {"pii": True, "origin": c["origin"]}
             cols.append(col)
             for src in c["inputs"]:
-                column_edges.append(
-                    {"src": src, "dst": f"{name}.{c['name']}", "type": c["type"], "model": name}
-                )
+                column_edges.append({"src": src, "dst": f"{name}.{c['name']}", "type": c["type"], "model": name})
         for d in m.get("indirect", []):
             for src in d["inputs"]:
                 indirect_edges.append({"src": src, "dst_dataset": name, "type": d["type"]})
@@ -156,9 +151,7 @@ def build_manifest(spec_dir: Path) -> Manifest:
             # defines it) gets table edges here, from every input of that task.
             file_outputs = [o for o in t["outputs"] if o.startswith("file:")]
             if file_outputs and len(t["outputs"]) > 1:
-                raise ValueError(
-                    f"{dag['id']}.{t['id']}: file output in a multi-output task; lineage ambiguous"
-                )
+                raise ValueError(f"{dag['id']}.{t['id']}: file output in a multi-output task; lineage ambiguous")
             for dst in file_outputs:
                 for src in t["inputs"]:
                     table_edges.add((src, dst, "task"))
@@ -169,9 +162,7 @@ def build_manifest(spec_dir: Path) -> Manifest:
         {
             "column": col,
             **meta,
-            "propagates_to": sorted(
-                propagate(col, column_edges, set(propagation["carries"]), overrides) - {col}
-            ),
+            "propagates_to": sorted(propagate(col, column_edges, set(propagation["carries"]), overrides) - {col}),
         }
         for col, meta in pii_columns.items()
     ]
@@ -189,16 +180,12 @@ def build_manifest(spec_dir: Path) -> Manifest:
         "pii": sorted(pii_locations, key=lambda p: p["column"]),
         "pii_policy": {"carries": sorted(propagation["carries"]), "stops": sorted(propagation["stops"])},
         "glossary": sorted(
-            (
-                {"term": g["term"], "definition": g["definition"], "links": sorted(g["links"])}
-                for g in metrics["glossary"]
-            ),
+            ({"term": g["term"], "definition": g["definition"], "links": sorted(g["links"])} for g in metrics["glossary"]),
             key=lambda g: g["term"],
         ),
         "metrics": sorted(
             (
-                {k: m[k] for k in ("id", "name", "owner_model", "sql", "decision")}
-                | {"columns": sorted(m["columns"])}
+                {k: m[k] for k in ("id", "name", "owner_model", "sql", "decision")} | {"columns": sorted(m["columns"])}
                 for m in metrics["metrics"]
             ),
             key=lambda m: m["id"],
@@ -212,9 +199,7 @@ def build_manifest(spec_dir: Path) -> Manifest:
     return {"content_sha256": sha256_text(canonical_json(body)), **body}
 
 
-def propagate(
-    source: str, edges: Iterable[dict[str, str]], carries: set[str], overrides: set[str]
-) -> set[str]:
+def propagate(source: str, edges: Iterable[dict[str, str]], carries: set[str], overrides: set[str]) -> set[str]:
     """Columns a PII value reaches from `source` along PII-carrying edges or into overridden columns."""
     by_src: dict[str, list[dict[str, str]]] = {}
     for e in edges:
@@ -230,18 +215,14 @@ def propagate(
 
 def generator_commit() -> dict[str, Any]:
     head = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, cwd=ROOT, check=False)
-    dirty = subprocess.run(
-        ["git", "status", "--porcelain"], capture_output=True, text=True, cwd=ROOT, check=False
-    )
+    dirty = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True, cwd=ROOT, check=False)
     return {"commit": head.stdout.strip() or None, "dirty": bool(dirty.stdout.strip())}
 
 
 def write_manifest(manifest: Manifest, path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     out = {"generator": generator_commit(), **manifest}
-    path.write_text(
-        json.dumps(out, sort_keys=True, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n"
-    )
+    path.write_text(json.dumps(out, sort_keys=True, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -71,9 +71,7 @@ def check_file(entry: dict[str, Any], path: Path) -> str:
     return digest
 
 
-def load_file(
-    conn: psycopg.Connection[Any], entry: dict[str, Any], path: Path, commit: str | None
-) -> LoadResult:
+def load_file(conn: psycopg.Connection[Any], entry: dict[str, Any], path: Path, commit: str | None) -> LoadResult:
     digest = check_file(entry, path)
     schema, table = split_table(entry["table"])
     ident = sql.Identifier(schema, table)
@@ -93,8 +91,7 @@ def load_file(
         if rows != entry["rows"]:
             raise ValueError(f"{entry['table']}: loaded {rows} rows, spec declares {entry['rows']}")
         cur.execute(
-            "insert into raw._load_log (table_name, source_file, sha256, rows, loader_commit) "
-            "values (%s, %s, %s, %s, %s)",
+            "insert into raw._load_log (table_name, source_file, sha256, rows, loader_commit) values (%s, %s, %s, %s, %s)",
             (entry["table"], path.name, digest, rows, commit),
         )
     return LoadResult(entry["table"], rows, digest)

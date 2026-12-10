@@ -41,7 +41,7 @@ Each component lists: purpose, build, interfaces, required gates (see LEARNING.m
 - Cut option: plain Python with retries and checkpoints (record as ADR if cut).
 
 ### C6 Enrichment agents — gates G20 G21 G22
-- Agents: description writer, PII classifier, glossary linker. Local models via Ollama; JSON-schema-constrained outputs.
+- Agents: description writer, PII classifier, glossary linker. Groq free tier through one provider interface (ADR-015); JSON-schema-constrained outputs; stub backend offline.
 - Writes are facts with provenance `agent-suggested` plus model, prompt hash, confidence. Review queue (CLI first, web later) turns them into `human-approved` or `rejected`.
 - Done when: precision/recall per agent vs truth on T2, with calibration plot.
 

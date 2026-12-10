@@ -13,7 +13,7 @@ Everything here is free and runs locally. If a step seems to need payment or a b
 | SQL parsing | sqlglot (pinned) | |
 | Metadata lakehouse | Apache Iceberg via PyIceberg + SQLite catalog + local files | |
 | Durable workflows | Temporal dev server (`temporal server start-dev`) | Cut option: plain Python retries |
-| LLMs | Ollama, local open-weight models | Pin model name + digest per experiment |
+| LLMs | Groq free tier, open-weight models (ADR-015; no Ollama) | Record exact model id, date and request ids per experiment; keep raw responses |
 | Agent code | Plain Python or pydantic-ai; official MCP Python SDK | |
 | Telemetry | OpenTelemetry SDK + Jaeger all-in-one (Docker) | |
 | Data validation | pandera (or dbt tests for warehouse tables) | |
@@ -24,8 +24,8 @@ Everything here is free and runs locally. If a step seems to need payment or a b
 | CI | GitHub Actions (public repo) | Offline tests + mini Estate |
 
 ## Hardware
-- About 16 GB RAM is comfortable for Airflow + Postgres + Ollama together. On less, run pipeline phases and model phases separately (`make run` then `make agents`).
-- Prefer 3–8B parameter quantized models for agents; record exact model and quantization.
+- About 16 GB RAM is comfortable for Airflow + Postgres together (models run on Groq, ADR-015). On less, run pipeline phases and model phases separately (`make run` then `make agents`).
+- Model size is no longer limited by this machine (Groq, ADR-015); choose per experiment in M3 (gate G20) and record the exact model id.
 
 ## Version pinning
 All versions pinned in `pyproject.toml` / lockfile and Docker image tags. Version changes are ADRs.

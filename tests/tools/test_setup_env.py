@@ -20,9 +20,7 @@ def test_parse_pins_ignores_comments_and_blanks() -> None:
     assert parse_pins("# header\n\nFoo_Bar==1.0  # why\nbaz==2.0\n") == {"foo-bar": "1.0", "baz": "2.0"}
 
 
-@pytest.mark.parametrize(
-    "line", ["foo>=1.0", "foo", "foo==1.0; python_version<'3.12'", "foo @ https://x/y.whl"]
-)
+@pytest.mark.parametrize("line", ["foo>=1.0", "foo", "foo==1.0; python_version<'3.12'", "foo @ https://x/y.whl"])
 def test_parse_pins_rejects_anything_but_exact_pins(line: str) -> None:
     with pytest.raises(ValueError, match="not an exact pin"):
         parse_pins(line)

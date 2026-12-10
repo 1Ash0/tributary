@@ -16,9 +16,7 @@ from typing import Any
 
 import yaml
 
-TRANSFORM_TYPES = frozenset(
-    {"identity", "transformation", "aggregation", "filter", "join", "window", "conditional"}
-)
+TRANSFORM_TYPES = frozenset({"identity", "transformation", "aggregation", "filter", "join", "window", "conditional"})
 # A table may have two writers only when the first is pure DDL and an edge orders them.
 ORDERED_WRITERS = frozenset({("estate_ingest.create_raw_tables", "estate_ingest.copy_raw")})
 SPEC_FILES = ("sources.yaml", "pii.yaml", "models.yaml", "metrics.yaml", "pipelines.yaml")
@@ -31,17 +29,12 @@ class Result:
 
 
 def load_spec(spec_dir: Path) -> dict[str, Any]:
-    return {
-        name.removesuffix(".yaml"): yaml.safe_load((spec_dir / name).read_text(encoding="utf-8"))
-        for name in SPEC_FILES
-    }
+    return {name.removesuffix(".yaml"): yaml.safe_load((spec_dir / name).read_text(encoding="utf-8")) for name in SPEC_FILES}
 
 
 def check_spec(spec_dir: Path) -> Result:
     spec = load_spec(spec_dir)
-    sources, pii, models, metrics, pipelines = (
-        spec[k] for k in ("sources", "pii", "models", "metrics", "pipelines")
-    )
+    sources, pii, models, metrics, pipelines = (spec[k] for k in ("sources", "pii", "models", "metrics", "pipelines"))
     problems: list[str] = []
 
     tables: dict[str, list[str]] = {}
@@ -61,11 +54,7 @@ def check_spec(spec_dir: Path) -> Result:
         if name in tables:
             problems.append(f"{name}: defined twice")
         problems += [f"{name}: grain column {g} is not a column" for g in m["grain"] if g not in cols]
-        problems += [
-            f"{name}: from {f} is not defined earlier (order or typo)"
-            for f in sorted(froms)
-            if f not in tables
-        ]
+        problems += [f"{name}: from {f} is not defined earlier (order or typo)" for f in sorted(froms) if f not in tables]
         refs = [(c["name"], i) for c in m["columns"] for i in c["inputs"]]
         refs += [("indirect", i) for d in m.get("indirect", []) for i in d["inputs"]]
         for c in m["columns"]:
@@ -86,19 +75,13 @@ def check_spec(spec_dir: Path) -> Result:
 
     for met in metrics["metrics"]:
         problems += [
-            f"metric {met['id']}: {r} does not exist"
-            for r in [*met["columns"], met["owner_model"]]
-            if not col_exists(r)
+            f"metric {met['id']}: {r} does not exist" for r in [*met["columns"], met["owner_model"]] if not col_exists(r)
         ]
     for term in metrics["glossary"]:
-        problems += [
-            f"glossary {term['term']}: {r} does not exist" for r in term["links"] if not col_exists(r)
-        ]
+        problems += [f"glossary {term['term']}: {r} does not exist" for r in term["links"] if not col_exists(r)]
     for s in pii["perturbation_sample"]:
         problems += [
-            f"perturbation sample: {r} does not exist"
-            for r in [s["source"], *s["expected_downstream"]]
-            if not col_exists(r)
+            f"perturbation sample: {r} does not exist" for r in [s["source"], *s["expected_downstream"]] if not col_exists(r)
         ]
 
     writers: dict[str, list[str]] = {}

@@ -32,7 +32,7 @@ Tributary is an open benchmark and simulation harness for data context layers. I
 4. **Lossless raw.** Raw events and raw source files are stored unchanged. Every derived fact links back to its raw source (file, offset or event id). Unknown fields are preserved and flagged, never dropped.
 5. **Provenance on every fact.** Every metadata fact has exactly one provenance label: `declared`, `extracted-ol`, `parsed-sql`, `query-log`, `runtime`, `crawled`, `agent-suggested`, `human-approved`. Never merge labels silently.
 6. **Truth isolation.** Agents under test must never be able to read `truth/` or anything derived from it. Enforce with separate processes and paths, and test it.
-7. **Zero cost.** No paid APIs, no paid hosting, no cloud accounts with billing. Local models via Ollama only. If something seems to need money, stop and ask.
+7. **Zero cost.** No paid APIs, no paid hosting, no cloud accounts with billing. LLMs run on Groq's free tier only, with no payment method attached; no Ollama (ADR-015). The key lives only in the `GROQ_API_KEY` environment variable or a gitignored `.env`. Offline tests use a recorded or stub backend, never the network. If something seems to need money, stop and ask.
 8. **Preregister.** No experiment runs before its preregistration file exists in `docs/experiments/` and is committed. Negative results are reported.
 9. **Small, reviewable steps.** One component slice per PR-sized change, with tests. Ask before cross-component refactors, new heavy dependencies, or deleting data.
 10. **Secrets and PII.** Never commit secrets. Never use real personal data. PII in the Estate is synthetic and injected (see DATA.md).

@@ -3,7 +3,7 @@
 All experiments: preregistered (template below), run by the harness, tier-labelled, reproducible from a result bundle. Primary metrics are decided before running. Secondary analyses are labelled exploratory.
 
 ## Common settings
-- Models: local via Ollama; temperature 0; fixed seeds; each item repeated k times (k in prereg) to measure nondeterminism.
+- Models: Groq free tier (ADR-015), exact model id and date recorded, raw responses kept; temperature 0; fixed seeds; each item repeated k times (k in prereg) to measure nondeterminism.
 - Unit of analysis stated per experiment (edge, column, question).
 - Confidence intervals: bootstrap (10,000 resamples, percentile or BCa), resampling at the correct unit (e.g. by Dag or by question, not by edge, when items cluster).
 - Paired binary outcomes (same question, two arms): McNemar's exact test.

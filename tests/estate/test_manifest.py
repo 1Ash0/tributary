@@ -40,9 +40,7 @@ def test_same_spec_same_hash_across_processes(manifest: dict[str, Any]) -> None:
     hashes = set()
     for seed in ("1", "2"):  # different string-hash seeds: set iteration order changes, output must not
         env = {**os.environ, "PYTHONHASHSEED": seed}
-        out = subprocess.run(
-            [sys.executable, "-c", code], capture_output=True, text=True, cwd=ROOT, env=env, check=True
-        )
+        out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=ROOT, env=env, check=True)
         hashes.add(out.stdout.strip())
     assert hashes == {manifest["content_sha256"]}
 
@@ -51,9 +49,7 @@ def test_spec_change_changes_hash(tmp_path: Path, manifest: dict[str, Any]) -> N
     spec = tmp_path / "spec"
     shutil.copytree(SPEC, spec)
     metrics = spec / "metrics.yaml"
-    metrics.write_text(
-        metrics.read_text(encoding="utf-8").replace("Gross merchandise value", "GMV"), encoding="utf-8"
-    )
+    metrics.write_text(metrics.read_text(encoding="utf-8").replace("Gross merchandise value", "GMV"), encoding="utf-8")
     assert build_manifest(spec)["content_sha256"] != manifest["content_sha256"]
 
 
@@ -79,13 +75,9 @@ def test_aggregation_stops_pii(manifest: dict[str, Any]) -> None:
 
 def test_decided_columns_have_the_decided_inputs(manifest: dict[str, Any]) -> None:
     # D4: monthly review score comes from reviews, not from per-order averages.
-    assert edges_into(manifest, "mart.monthly_kpis.avg_review_score") == {
-        ("stg.reviews.review_score", "aggregation")
-    }
+    assert edges_into(manifest, "mart.monthly_kpis.avg_review_score") == {("stg.reviews.review_score", "aggregation")}
     # Window tiebreak column is an input of the PII window columns.
-    assert ("mart.dim_customers.customer_id", "window") in edges_into(
-        manifest, "mart.customer_contact_list.email"
-    )
+    assert ("mart.dim_customers.customer_id", "window") in edges_into(manifest, "mart.customer_contact_list.email")
     # D3: category_daily is filtered to counted orders.
     assert {
         "src": "mart.fct_orders.counts_for_gmv",

@@ -3,8 +3,9 @@
     python -m estate.checks.data_audit                 # every gate; exit 1 while any fails or is not built
     python -m estate.checks.data_audit --gates DQ1,DQ2 # a subset, for development
 
-Built so far (M1 slice 3a): DQ1 to DQ6 on the raw Olist layer, DQ7 on the truth manifest.
-Not built yet: DQ8 (slice 4), DQ9 (C9), DQ10 (M5), DQ11 (slice 3b onward), DQ12 (annotation).
+Built so far: DQ1 to DQ6 on the raw Olist layer and the synthetic PII tables, DQ7 on the truth manifest,
+DQ11 on the manifest and PII (staging and marts join in slice 4).
+Not built yet: DQ8 (slice 4), DQ9 (C9), DQ10 (M5), DQ12 (annotation).
 Every run writes a JSON report to <results_dir>/data-audit/ with the commit, spec hash and data version.
 """
 
@@ -28,9 +29,11 @@ import psycopg
 import yaml
 from psycopg import sql
 
+from estate.checks.determinism import COVERS, PENDING, fingerprint_in_subprocess
 from estate.checks.manifest_validity import validate_manifest
 from estate.generator.manifest import build_manifest, spec_sha256
 from estate.load.raw import file_sha256
+from estate.pii.generate import check_faker_version, rows_sha256
 from tools.config import ROOT, Config, load_config, path_of, warehouse_dsn
 
 ALL_GATES = ("DQ1", "DQ2", "DQ3", "DQ4", "DQ5", "DQ6", "DQ7", "DQ8", "DQ9", "DQ10", "DQ11", "DQ12")
@@ -63,6 +66,7 @@ class GateResult:
 class Context:
     cfg: Config
     sources: dict[str, Any]
+    pii: dict[str, Any]
     conn: psycopg.Connection[Any] | None
 
     def query(self, q: sql.SQL | sql.Composed | str, params: tuple[Any, ...] = ()) -> list[tuple[Any, ...]]:
@@ -154,9 +158,7 @@ def dq2(ctx: Context) -> GateResult:
             r.problems.append(f"{f['table']}: columns {[c for c, _ in cols]} != declared {f['columns']}")
             continue
         if any(t != "text" for _, t in cols):
-            r.problems.append(
-                f"{f['table']}: raw columns must all be text, got {sorted({t for _, t in cols})}"
-            )
+            r.problems.append(f"{f['table']}: raw columns must all be text, got {sorted({t for _, t in cols})}")
         logged = ctx.query(
             "select sha256 from raw._load_log where table_name = %s order by load_id desc limit 1",
             (f["table"],),
@@ -187,11 +189,10 @@ def dq2(ctx: Context) -> GateResult:
                 db_sum, db_n = (db_sum + record_hash(tuple(db))) % MOD, db_n + 1
         lossless = src_sum == db_sum and src_n == db_n
         if not lossless:
-            r.problems.append(
-                f"{f['table']}: warehouse records differ from the source file ({db_n} vs {src_n} records)"
-            )
+            r.problems.append(f"{f['table']}: warehouse records differ from the source file ({db_n} vs {src_n} records)")
             r.problems += examples
         r.metrics[f["table"]] = {"records": src_n, "lossless": lossless, "same_physical_order": not examples}
+    pii_checks(ctx, r)
     return r
 
 
@@ -203,8 +204,7 @@ def dq3(ctx: Context) -> GateResult:
     for f in ctx.sources["files"]:
         bounds = f.get("null_bounds") or {}
         parts = sql.SQL(", ").join(
-            sql.SQL("count(*) - count({c}), count(*) filter (where {c} = '')").format(c=col(c))
-            for c in f["columns"]
+            sql.SQL("count(*) - count({c}), count(*) filter (where {c} = '')").format(c=col(c)) for c in f["columns"]
         )
         row = ctx.query(sql.SQL("select count(*), {} from {}").format(parts, ident(f["table"])))[0]
         total, rest = row[0], row[1:]
@@ -217,10 +217,9 @@ def dq3(ctx: Context) -> GateResult:
             if rate > bound:
                 r.problems.append(f"{f['table']}.{c}: null rate {rate:.4f} > bound {bound}")
             if empties:
-                r.problems.append(
-                    f"{f['table']}.{c}: {empties} empty strings (quoted empty fields were not expected)"
-                )
+                r.problems.append(f"{f['table']}.{c}: {empties} empty strings (quoted empty fields were not expected)")
         r.metrics[f["table"]] = stats
+    pii_checks(ctx, r)
     return r
 
 
@@ -245,6 +244,7 @@ def dq4(ctx: Context) -> GateResult:
         r.metrics[f["table"]] = {"key": pk, "duplicate_groups": dupes, "null_keys": nulls}
         if dupes or nulls:
             r.problems.append(f"{f['table']} key {pk}: {dupes} duplicate groups, {nulls} null keys")
+    pii_checks(ctx, r)
     return r
 
 
@@ -276,6 +276,7 @@ def dq5(ctx: Context) -> GateResult:
             r.problems.append(f"{key}: {orphans} orphans > declared {fk['orphans']}")
         if nulls > fk.get("null_children", 0):
             r.problems.append(f"{key}: {nulls} null children > declared {fk.get('null_children', 0)}")
+    pii_checks(ctx, r)
     return r
 
 
@@ -302,21 +303,15 @@ def dq6(ctx: Context) -> GateResult:
             want_lo, want_hi = parse_bound(rg["kind"], rg["min"]), parse_bound(rg["kind"], rg["max"])
             m[rg["column"]] = {"min": str(lo), "max": str(hi)}
             if lo is None or lo < want_lo or hi > want_hi:
-                r.problems.append(
-                    f"{f['table']}.{rg['column']}: span {lo}..{hi} outside {rg['min']}..{rg['max']}"
-                )
+                r.problems.append(f"{f['table']}.{rg['column']}: span {lo}..{hi} outside {rg['min']}..{rg['max']}")
         for c, allowed in (f.get("allowed_values") or {}).items():
-            seen = [
-                v
-                for (v,) in ctx.query(
-                    sql.SQL("select distinct {c} from {t} order by 1").format(c=col(c), t=t)
-                )
-            ]
+            seen = [v for (v,) in ctx.query(sql.SQL("select distinct {c} from {t} order by 1").format(c=col(c), t=t))]
             extra = [v for v in seen if v not in allowed]
             m[c] = {"distinct": len(seen)}
             if extra:
                 r.problems.append(f"{f['table']}.{c}: values not allowed by the spec: {extra}")
         r.metrics[f["table"]] = m
+    pii_checks(ctx, r)
     return r
 
 
@@ -326,6 +321,79 @@ def parse_bound(kind: str, text: str) -> Any:
     if kind == "timestamp":
         return dt.datetime.fromisoformat(text)
     return dt.date.fromisoformat(text)
+
+
+# --------------------------------------------------------------------------- synthetic PII tables (DQ2-DQ6)
+
+
+def pii_checks(ctx: Context, r: GateResult) -> None:
+    """The `pii.*` tables, per gate: schema and logged hash (DQ2), no nulls or empty values (DQ3), unique key
+    and `unique: true` columns (DQ4), key coverage both ways against the source ids (DQ5), row counts (DQ6)."""
+    for t in ctx.pii["tables"]:
+        name, key = t["name"], t["key"]
+        cols = [key] + [c["name"] for c in t["columns"]]
+        schema, _, table = name.partition(".")
+        src_table, _, src_col = t["source_keys"].rpartition(".")
+        where = f"{r.gate} {name}"
+        if r.gate == "DQ2":
+            got = ctx.query(
+                "select column_name, data_type, is_nullable from information_schema.columns "
+                "where table_schema = %s and table_name = %s order by ordinal_position",
+                (schema, table),
+            )
+            if [g[0] for g in got] != cols:
+                r.problems.append(f"{where}: columns {[g[0] for g in got]} != spec {cols}")
+                continue
+            if any(g[1] != "text" or g[2] != "NO" for g in got):
+                r.problems.append(f"{where}: every column must be text not null")
+            logged = ctx.query(
+                "select content_sha256 from pii._injection_log where table_name = %s order by injection_id desc limit 1",
+                (name,),
+            )
+            actual = warehouse_rows_sha256(ctx, name, cols)
+            if not logged or logged[0][0] != actual:
+                r.problems.append(f"{where}: table content does not match its last injection log entry")
+            r.metrics[name] = {"content_sha256": actual}
+        elif r.gate == "DQ3":
+            parts = sql.SQL(", ").join(
+                sql.SQL("count(*) filter (where {c} is null or {c} = '')").format(c=col(c)) for c in cols
+            )
+            counts = ctx.query(sql.SQL("select {} from {}").format(parts, ident(name)))[0]
+            bad = {c: n for c, n in zip(cols, counts, strict=True) if n}
+            if bad:
+                r.problems.append(f"{where}: null or empty values {bad}")
+            r.metrics[name] = {"null_or_empty": dict(zip(cols, counts, strict=True))}
+        elif r.gate == "DQ4":
+            for c in [key] + [c["name"] for c in t["columns"] if c.get("unique")]:
+                dupes = ctx.scalar(sql.SQL("select count(*) - count(distinct {c}) from {t}").format(c=col(c), t=ident(name)))
+                r.metrics[f"{name}.{c}"] = {"duplicates": dupes}
+                if dupes:
+                    r.problems.append(f"{where}.{c}: {dupes} duplicate values")
+        elif r.gate == "DQ5":
+            missing, orphans = ctx.query(
+                sql.SQL(
+                    "select count(*) filter (where p.{k} is null), count(*) filter (where s.{sc} is null)"
+                    " from {st} s full join {pt} p on p.{k} = s.{sc}"
+                ).format(k=col(key), sc=col(src_col), st=ident(src_table), pt=ident(name))
+            )[0]
+            r.metrics[name] = {"source_ids_without_pii": missing, "pii_rows_without_source": orphans}
+            if missing or orphans:
+                r.problems.append(f"{where}: {missing} source ids without a row, {orphans} rows without a source id")
+        elif r.gate == "DQ6":
+            rows = ctx.scalar(sql.SQL("select count(*) from {}").format(ident(name)))
+            src_rows = ctx.scalar(sql.SQL("select count(*) from {}").format(ident(src_table)))
+            r.metrics[name] = {"rows": rows, "source_rows": src_rows}
+            if rows != src_rows:
+                r.problems.append(f"{where}: {rows} rows != {src_rows} source rows")
+
+
+def warehouse_rows_sha256(ctx: Context, table: str, cols: list[str]) -> str:
+    """Same hash as estate.pii.generate.rows_sha256, computed from the warehouse."""
+    q = sql.SQL('select {} from {} order by {} collate "C"').format(
+        sql.SQL(", ").join(map(col, cols)), ident(table), col(cols[0])
+    )
+    rows = [dict(zip(cols, r, strict=True)) for r in ctx.query(q)]
+    return rows_sha256(rows, cols)
 
 
 # --------------------------------------------------------------------------- DQ7 manifest validity
@@ -342,10 +410,27 @@ def dq7(ctx: Context) -> GateResult:
         disk = json.loads(on_disk.read_text(encoding="utf-8"))
         r.problems += validate_manifest({k: v for k, v in disk.items() if k != "generator"})
         if disk.get("content_sha256") != built["content_sha256"]:
-            r.problems.append(
-                "truth/manifest.json is stale: it does not match the current spec (run make estate)"
-            )
+            r.problems.append("truth/manifest.json is stale: it does not match the current spec (run make estate)")
     r.metrics["content_sha256"] = built["content_sha256"]
+    return r
+
+
+# --------------------------------------------------------------------------- DQ11 determinism
+
+
+def dq11(ctx: Context) -> GateResult:
+    r = GateResult("DQ11", "pass")
+    check_faker_version(str(ctx.pii["generator"]["version"]))
+    runs = [fingerprint_in_subprocess(seed) for seed in ("1", "2")]
+    r.metrics["fingerprint"] = runs[0]
+    r.metrics["covers"], r.metrics["pending"] = COVERS, PENDING
+    if runs[0] != runs[1]:
+        diff = sorted(k for k in runs[0] if runs[0][k] != runs[1].get(k))
+        r.problems.append(f"two processes with the same inputs disagree on {diff}")
+    for t in ctx.pii["tables"]:
+        cols = [t["key"]] + [c["name"] for c in t["columns"]]
+        if warehouse_rows_sha256(ctx, t["name"], cols) != runs[0][t["name"]]:
+            r.problems.append(f"{t['name']} in the warehouse differs from a fresh generation (rerun make estate)")
     return r
 
 
@@ -357,8 +442,9 @@ GATES: dict[str, Callable[[Context], GateResult]] = {
     "DQ5": dq5,
     "DQ6": dq6,
     "DQ7": dq7,
+    "DQ11": dq11,
 }
-NEEDS_WAREHOUSE = {"DQ2", "DQ3", "DQ4", "DQ5", "DQ6"}
+NEEDS_WAREHOUSE = {"DQ2", "DQ3", "DQ4", "DQ5", "DQ6", "DQ11"}
 
 
 # --------------------------------------------------------------------------- report
@@ -390,16 +476,15 @@ def drift(previous: dict[str, Any] | None, current: dict[str, Any]) -> list[str]
 
 def git_state() -> dict[str, Any]:
     head = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, cwd=ROOT, check=False)
-    dirty = subprocess.run(
-        ["git", "status", "--porcelain"], capture_output=True, text=True, cwd=ROOT, check=False
-    )
+    dirty = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True, cwd=ROOT, check=False)
     return {"commit": head.stdout.strip() or None, "dirty": bool(dirty.stdout.strip())}
 
 
 def run_audit(cfg: Config, gates: list[str]) -> dict[str, Any]:
     sources = yaml.safe_load((path_of(cfg, "spec_dir") / "sources.yaml").read_text(encoding="utf-8"))
     conn = psycopg.connect(warehouse_dsn(cfg)) if NEEDS_WAREHOUSE & set(gates) else None
-    ctx = Context(cfg, sources, conn)
+    pii = yaml.safe_load((path_of(cfg, "spec_dir") / "pii.yaml").read_text(encoding="utf-8"))
+    ctx = Context(cfg, sources, pii, conn)
     results = []
     try:
         for g in gates:
@@ -409,7 +494,7 @@ def run_audit(cfg: Config, gates: list[str]) -> dict[str, Any]:
             started = time.perf_counter()
             try:
                 res = GATES[g](ctx)
-            except (psycopg.Error, OSError, ValueError) as exc:
+            except (psycopg.Error, OSError, ValueError, RuntimeError) as exc:
                 res = GateResult(g, "fail", [f"{type(exc).__name__}: {exc}"])
             res.status = "fail" if res.problems else "pass"
             res.seconds = round(time.perf_counter() - started, 2)
@@ -447,15 +532,15 @@ def main(argv: list[str] | None = None) -> int:
     stamp = report["generated_at"].replace(":", "").replace("-", "")
     commit = (report["git"]["commit"] or "nocommit")[:7]
     out = out_dir / f"{stamp}_{commit}{'' if full else '_partial'}.json"
-    out.write_text(
-        json.dumps(report, indent=1, ensure_ascii=False, default=str) + "\n", encoding="utf-8", newline="\n"
-    )
+    out.write_text(json.dumps(report, indent=1, ensure_ascii=False, default=str) + "\n", encoding="utf-8", newline="\n")
 
     for g in report["gates"]:
         secs = g["seconds"]
         print(f"{g['status'].upper():9} {g['gate']}" + (f" ({secs}s)" if secs is not None else ""))
         for p in g["problems"][:20]:
             print(f"          {p}")
+        if g["metrics"].get("pending"):
+            print(f"          covers {g['metrics']['covers']}; not yet {g['metrics']['pending']}")
     for d in report["drift_vs_previous"]:
         print(f"drift     {d}")
     failed = [g["gate"] for g in report["gates"] if g["status"] != "pass"]

@@ -10,9 +10,7 @@ import hashlib
 import json
 from typing import Any
 
-TRANSFORM_TYPES = frozenset(
-    {"identity", "transformation", "aggregation", "filter", "join", "window", "conditional"}
-)
+TRANSFORM_TYPES = frozenset({"identity", "transformation", "aggregation", "filter", "join", "window", "conditional"})
 INDIRECT_TYPES = frozenset({"filter", "join"})
 
 
@@ -73,9 +71,7 @@ def validate_manifest(manifest: dict[str, Any]) -> list[str]:
         need_col(e["src"], "indirect edge")
         need_table(e["dst_dataset"], "indirect edge")
         if e["type"] not in INDIRECT_TYPES:
-            problems.append(
-                f"indirect edge {e['src']} -> {e['dst_dataset']}: type {e['type']} is not indirect"
-            )
+            problems.append(f"indirect edge {e['src']} -> {e['dst_dataset']}: type {e['type']} is not indirect")
     for e in manifest["table_edges"]:
         need_table(e["src"], "table edge")
         need_table(e["dst"], "table edge")
@@ -108,9 +104,7 @@ def validate_manifest(manifest: dict[str, Any]) -> list[str]:
         if a["produced_by"] not in tasks:
             problems.append(f"asset {a['name']}: producer {a['produced_by']} is not a task")
 
-    cycle = find_cycle(
-        [(e["src"], e["dst"]) for e in manifest["table_edges"] if not e["src"].startswith("file:")]
-    )
+    cycle = find_cycle([(e["src"], e["dst"]) for e in manifest["table_edges"] if not e["src"].startswith("file:")])
     if cycle:
         problems.append("table graph has a cycle: " + " -> ".join(cycle))
     if manifest.get("content_sha256") != _content_hash(manifest):

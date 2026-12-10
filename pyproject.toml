@@ -7,7 +7,7 @@ description = "Benchmark and simulation harness for data context layers"
 requires-python = "==3.13.*"
 
 [tool.ruff]
-line-length = 110
+line-length = 125
 target-version = "py313"
 extend-exclude = ["docs", "raw", "datasets", "data", "truth", "results", "*.md"]   # never reformat prose or the primer
 

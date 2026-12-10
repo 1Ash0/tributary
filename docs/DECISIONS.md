@@ -131,7 +131,7 @@ Consequences: PROJECT.md's candidate-novelty list and the pitch must not say "fi
 
 ## ADR-010: Hosted open-weight inference (Groq) as an optional backend
 Date: 2026-11-29
-Status: proposed. Needs Asmit's explicit acceptance, because it amends accepted ADR-001 and CLAUDE.md rule 7 ("No paid APIs ... Local models via Ollama only").
+Status: accepted 2026-12-11 in a stronger form by ADR-015 (Asmit: "we use groq, no ollama"). Points 3 to 5 below stay in force; points 1, 2 and 6 are replaced by ADR-015.
 Context: Asmit said the project will use Groq API keys. Facts found on 2026-11-29 (Groq docs pages, read through extraction, not line by line):
 - Rate limits page lists per-model limits, for example `openai/gpt-oss-120b`, `openai/gpt-oss-20b` and `qwen/qwen3.8-27b`: 30 requests/min, 1,000 requests/day, 8,000 tokens/min, 200,000 tokens/day; exceeding returns HTTP 429. The page extract did not say which plan these limits belong to or whether a card or billing account is needed, so **"free with no billing" is not confirmed**.
 - Models are deprecated often: `llama-3.1-8b-instant` and `llama-3.3-70b-versatile` (2026-08-16), `qwen/qwen3.6-27b` (2026-09-14), `qwen/qwen3-32b` and `llama-4-scout` (2026-07-17), several more earlier in 2026. Preview models can go with short notice. No pinned or dated model versions were found.
@@ -199,3 +199,31 @@ Decision:
 5. **`make data-audit` fails while any gate is not built.** DQ1 to DQ7 are built; DQ8 to DQ12 report NOT-BUILT, so the audit fails until M1 adds them (DQ9, DQ10 and DQ12 later still). Rule 2 therefore still forbids using the Estate in any experiment. `--gates` runs a subset for development and writes reports marked `_partial`, which drift comparison ignores.
 6. Every report goes to `results/data-audit/` with commit, dirty flag, spec hash, data version hash and per-gate timing.
 Consequences: DQ2 takes about 26 s for 1.55 M records (it hashes each record twice); acceptable for a gate that runs per build. A first DQ5 draft used a correlated NOT EXISTS inside FILTER and ran over ten minutes; it is now a hash anti-join (0.4 s), and gate timings are in every report so a slow gate is visible.
+
+## ADR-015: Groq is the only LLM backend; Ollama is dropped
+Date: 2026-12-11
+Status: accepted 2026-12-11 (Asmit, in chat: "we use groq , no ollama")
+Context: ADR-010 proposed Groq as an optional backend beside Ollama. This machine is CPU-only with about 1 GB free RAM during work (ADR-002), so local models were weak. Asmit has now chosen Groq alone.
+Decision:
+1. All LLM calls (enrichment agents in M3, consumer agents in M5, the Estate's LLM task) go through one provider interface whose only live backend is Groq. Ollama is not installed or used. ADR-001's "local models only" and ADR-002's local-model row are superseded on this point.
+2. **Zero cost is still a hard rule:** free tier only, no payment method on the Groq account. ADR-010 found that "free with no billing" was *not* confirmed from Groq's pages; Asmit confirms it when creating the account. If any step asks for a card, stop.
+3. **Secrets:** the key is read only from `GROQ_API_KEY` (environment or gitignored `.env`). It is never pasted in chat, committed, logged, or written into results. Claude Code does not create the account or handle the key.
+4. **Offline tests and CI** never call the network: they use a stub backend or recorded responses (a fixture file of request hash → response), so `make check` stays free and deterministic.
+5. **Reproducibility** (ADR-010 point 3): every result bundle records provider, exact model id, date, temperature, seed (if supported), rate-limit settings and request ids, and keeps every raw response. Groq deprecates models often, so a result whose model is gone is labelled "not re-runnable after deprecation", and its recorded responses are the evidence.
+6. **Budget** (ADR-010): about 200,000 tokens per day per model on the limits seen in M0. Experiment sizes in preregistrations must fit that, or say how many days a run takes.
+7. **Data sent** (ADR-010 point 5): only synthetic or public material. No raw Olist review text, no T1 annotation notes.
+8. The Estate's `llm-task` (pipelines.yaml) calls Groq through the same interface; until a key is present it uses the stub and says so in its output.
+Consequences: CLAUDE.md rule 7 now reads accordingly. Nothing calls Groq before M3. The `ollama` client still pinned in `docs/pins/core-env.txt` is replaced by a pinned Groq client in M3 (one pin change, one re-resolve). Model choice is an M3 decision (gate G20) recorded with model id and date.
+
+## ADR-016: Synthetic PII generation and injection
+Date: 2026-12-11
+Status: accepted 2026-12-11 (M1 slice 3b)
+Context: DATA.md §3.1 requires synthetic PII, injected, deterministic, never real. `pii.yaml` names the tables and Faker providers.
+Decision:
+1. **Per-row seeding:** each row's Faker instance is seeded with sha256(seed | table | id). Values depend only on (seed, table, id, column order, Faker version), not on row order, process, or PYTHONHASHSEED; adding an id never changes another id's row.
+2. **Uniqueness:** `unique: true` columns are made unique by visiting ids in sorted order and re-drawing a taken value from sha256(seed | table | id | column | attempt), at most 1,000 attempts, then fail.
+3. **Emails use `safe_email`** (example.com/.net/.org, reserved by RFC 2606). Faker's `email` and `company_email` emit real-looking and real domains (seen: viana.net), so a synthetic address could be a real person's inbox.
+4. **Faker version is part of the contract:** generation refuses any version other than the one in `pii.yaml`.
+5. **Storage:** `pii.*` tables are separate from `raw.*` (raw stays unchanged, rule 4), all `text not null`, primary key on the id, replaced in one transaction per table. `pii._injection_log` records rows, content hash, Faker version, locale, seed and writer.
+6. **Checks:** DQ2 (schema, content equals last logged hash), DQ3 (no null or empty), DQ4 (key and unique columns), DQ5 (ids match the source both ways), DQ6 (row counts), and DQ11 (two fresh processes with different PYTHONHASHSEED produce identical manifest and PII hashes, and the warehouse equals a fresh generation).
+Consequences: one module (`estate.pii.generate`) serves `make estate` and, in slice 5, the Airflow PII tasks, so both write identical values. DQ11 takes about 25 s because it regenerates 102,536 rows twice.

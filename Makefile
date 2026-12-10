@@ -20,7 +20,7 @@ help:
 	@echo "setup-python Python envs only"
 	@echo "check        lint + types + offline tests + drift (spec references, pins)"
 	@echo "warehouse    start the Postgres service (docker compose)"
-	@echo "estate       build the Estate: raw load + truth manifest so far (M1 slices 2-3a)"
+	@echo "estate       build the Estate: raw load, synthetic PII, truth manifest so far (M1 slices 2-3b)"
 	@echo "data-audit   every DQ gate; fails while any gate fails or is not built (DQ1-DQ7 built)"
 	@echo "test-integration  tests that need Docker and raw/olist"
 	@echo "run score web: not built yet (M1/M6)"
@@ -56,11 +56,12 @@ drift:
 	$(PY) -m estate.checks.spec_refs estate/spec
 	$(BOOT_PY) -m tools.setup_env --verify-only --skip-docker
 
-# Grows slice by slice (M1): PII (slice 3b), dbt and DQ8 (slice 4), Dags (slice 5).
+# Grows slice by slice (M1): dbt and DQ8 (slice 4), Dags (slice 5).
 estate: warehouse
 	$(PY) -m estate.load.raw
+	$(PY) -m estate.pii.inject
 	$(PY) -m estate.generator.manifest
-	@echo "make estate: raw load and truth manifest only; PII, dbt and Dags are not built yet" >&2
+	@echo "make estate: raw load, PII and truth manifest; dbt and Dags are not built yet" >&2
 
 data-audit: warehouse
 	$(PY) -m estate.checks.data_audit

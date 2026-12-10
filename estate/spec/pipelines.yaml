@@ -81,7 +81,7 @@ dags:
   - id: estate_llm_descriptions
     schedule: asset:marts_ready
     tasks:
-      - {id: describe_columns,  operator: "@task calling a local Ollama model", ol_coverage: llm-task,
+      - {id: describe_columns,  operator: "@task calling an LLM through the provider interface (Groq; stub without a key; ADR-015, 2026-12-11)", ol_coverage: llm-task,
          inputs: [mart.fct_orders, mart.seller_performance], outputs: [file:out/column_descriptions.json],
          note: "model chosen in M3; before then a stub that returns fixed text"}
 assets:           # Asset-triggered scheduling chain
