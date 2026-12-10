@@ -1,0 +1,9 @@
+# Dags, SQL and shell scripts run inside Linux containers, so the repository uses LF everywhere.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+*.png binary
+*.jpg binary
+*.parquet binary
+*.whl binary

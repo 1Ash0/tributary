@@ -44,9 +44,15 @@
 | G32 | Research writing & reporting | M6 | open | |
 
 
+## Gates due
+Gates the current milestone needs that are not yet `passed`. Updated whenever a milestone starts or a gate is marked.
+- **M1 (current, started 2026-12-11):** G04 Data modelling & dbt, G06 OpenLineage spec, G07 Ingestion engineering, G08 Python runtime instrumentation, G09 Data quality engineering, G10 Annotation & agreement, G11 Graph evaluation metrics.
+- Suggested order, following the M1 build order: G04 and G09 (Estate generator and DQ gates come first), then G06 to G08 (capture), then G10 and G11 (annotation and E1 scoring).
+
 ## Gate debt
 Work Claude Code did while a required gate was open (ADR-011). Newest last.
 | Date | Work | Milestone | Open gates it needed |
 |---|---|---|---|
 | 2026-12-11 | M0 spec review of `estate/spec/` (C1 Estate) and mechanical spec fixes; see `docs/notebook/2026-12-11-spec-review.md` | M0 | G04, G09 |
 | 2026-12-11 | Applied spec decisions D1 to D8, added `mart.kpi_snapshot` and `ops.row_count_log`, wrote `spec_reference_check.py` | M0 | G04, G09 |
+| 2026-12-11 | M1 slice 1: `make setup` / `make check`, `tools/setup_env.py`, `estate/checks/spec_refs.py` with tests | M1 | G04, G09 (spec check is C1); setup itself needs no open gate |

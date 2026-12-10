@@ -159,3 +159,16 @@ Decision:
 Alternatives considered: keep blocking (rejected by Asmit); drop gates entirely (rejected: loses the record of what is unlearned).
 Consequences: Asmit may review code whose concepts Asmit has not yet studied; the debt table shows where. CLAUDE.md rule 1 was reworded to match on 2026-12-11, at Asmit's request ("slightly change the line").
 Supersedes: the blocking part of ADR-005 (the teaching split stays).
+
+## ADR-012: Dev-tool pins and how `make` runs on this machine
+Date: 2026-12-11
+Status: accepted 2026-12-11 (part of the M1 start Asmit asked for; light, MIT-licensed tools; reversible)
+Context: `make check` needs a linter, a type checker and a test runner, none of which ADR-002 pinned. `make` is not on Git Bash's PATH, but `mingw32-make` (MSYS2 ucrt64) is. Git warned that files would be checked out with CRLF, which breaks shell scripts and Dags mounted into Linux containers.
+Decision:
+1. `docs/pins/dev-env.txt` adds pytest 9.2.0, ruff 0.17.6, mypy 2.4.1, types-PyYAML 6.0.12.20261122 and their non-shared dependencies, resolved with `core-env.txt` as constraints and installed into the core environment. ruff and types-PyYAML are the newest releases at least two weeks old (ruff 0.17.7 came out 2026-12-10 and was not taken).
+2. Versions live only in `docs/pins/`; `pyproject.toml` declares none (STACK.md's "pyproject / lockfile" wording is satisfied by these files). `make setup` uses `uv pip sync`, which installs exactly the pins and removes anything else.
+3. On Windows, run targets as `mingw32-make <target>` from Git Bash. The Makefile sets `SHELL := bash`.
+4. `.gitattributes` forces LF in the repository (CRLF only for .bat/.cmd/.ps1).
+5. Docker image digests are recorded in `docs/pins/images.txt` at the first verified `make setup`; a changed digest under the same tag fails setup.
+Alternatives considered: pin the dev tools in `pyproject.toml` (rejected: two places for versions); take ruff 0.17.7 (rejected: one day old); install GNU make into Git Bash (not needed; mingw32-make works).
+Consequences: dev-tool upgrades follow the same ADR rule as other pins.

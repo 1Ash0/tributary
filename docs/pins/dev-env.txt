@@ -1,0 +1,9 @@
+# env: core (dev tools, installed into the core venv with core-env.txt) | python 3.13 | resolved 2026-12-11 by uv pip compile with core-env.txt as constraints | ADR-012
+# Only packages NOT already pinned in core-env.txt; shared ones (colorama, packaging, pygments, typing-extensions) resolved to the core pins.
+ast-serialize==0.13.1
+iniconfig==2.3.1
+librt==0.17.0
+mypy==2.4.1
+pytest==9.2.0
+ruff==0.17.6
+types-pyyaml==6.0.12.20261122

@@ -1,0 +1,38 @@
+# tributary.toml: the one configuration file (ARCHITECTURE.md §5). No hidden defaults: code reads every value from here.
+
+[paths]
+spec_dir = "estate/spec"
+raw_dir = "raw"
+olist_dir = "raw/olist"
+truth_dir = "truth"
+results_dir = "results"
+venvs_dir = ".venvs"
+uv_cache_dir = ".venvs/.uvcache"   # separate cache: the shared one was left locked by a stalled install (ADR-002)
+
+[python]
+version = "3.13"
+
+# Native Python environments built by `make setup` (ADR-002). Airflow runs only in Docker.
+[envs.core]
+pins = ["docs/pins/core-env.txt", "docs/pins/dev-env.txt"]
+
+[envs.dbt]
+pins = ["docs/pins/dbt-env.txt"]
+
+[docker]
+airflow_image = "apache/airflow:3.4.0-python3.13"
+postgres_image = "postgres:16.16"
+digests_file = "docs/pins/images.txt"     # written at first verified pull; a changed digest under the same tag fails setup
+airflow_pins = "docs/pins/airflow-env.txt"
+# Packages that must match airflow_pins exactly inside the image. Others are compared and reported.
+airflow_key_packages = [
+  "apache-airflow",
+  "apache-airflow-providers-openlineage",
+  "apache-airflow-providers-postgres",
+  "apache-airflow-providers-standard",
+  "apache-airflow-providers-common-sql",
+  "apache-airflow-providers-common-compat",
+  "openlineage-python",
+  "openlineage-sql",
+  "sqlalchemy",
+]
