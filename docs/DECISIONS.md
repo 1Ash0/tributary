@@ -32,6 +32,7 @@ Decision:
 
 **Services (Docker image tags)**
 - Postgres: `postgres:16.16` (latest 16.x on Docker Hub, 2026-11-26). Digest to be recorded at first pull.
+- Recorded 2026-12-11 by the first full `make setup` (`docs/pins/images.txt`): `postgres:16.16` sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a; `apache/airflow:3.4.0-python3.13` sha256:a8d9d19c563c768b2bc605ef26440f28a9164ea886064e99c599b057432ff572. All 144 packages in `docs/pins/airflow-env.txt` matched the image exactly (9 key packages checked as hard failures, the rest as reported differences: none). This is the end-to-end proof for the pins except the Estate smoke Dag, which needs the generator (M1 slice 2).
 - Marquez (optional comparison backend only): release 0.50.0 (published 2024-10-24). The latest release found; the repository itself is still active (last push 2026-11-23). Image tag and digest recorded at first pull.
 - Jaeger, Temporal dev server: pin at the start of M3/M4 (when built, per ROADMAP); not needed earlier. Recorded here as intentionally deferred, not forgotten.
 
