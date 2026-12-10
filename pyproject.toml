@@ -17,7 +17,7 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
 [tool.mypy]
 python_version = "3.13"
 strict = true
-files = ["estate", "tools", "tests", "lineage"]
+files = ["estate", "tools", "tests", "lineage", "lakehouse"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -29,5 +29,5 @@ markers = [
 
 [[tool.mypy.overrides]]
 # Airflow runs only in its Docker image (ADR-002); the core env does not install it.
-module = ["airflow", "airflow.*"]
+module = ["airflow", "airflow.*", "pyarrow", "pyarrow.*"]
 ignore_missing_imports = true
