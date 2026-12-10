@@ -30,9 +30,9 @@ import psycopg
 import yaml
 from psycopg import sql
 
+from estate.checks.annotation import dq12_problems
 from estate.checks.determinism import COVERS, PENDING, fingerprint_in_subprocess
 from estate.checks.manifest_validity import validate_manifest
-from estate.checks.annotation import dq12_problems
 from estate.checks.perturbation import run_dq8
 from estate.generator.manifest import build_manifest, spec_sha256
 from estate.load.raw import file_sha256

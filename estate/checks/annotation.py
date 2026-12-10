@@ -66,14 +66,30 @@ def agreement(pass1: list[dict[str, Any]], pass2: list[dict[str, Any]]) -> dict[
 
 def dq12_problems(labels: Path = LABELS) -> tuple[list[str], dict[str, Any]]:
     p1, p2 = labels / "pass1.jsonl", labels / "pass2.jsonl"
-    if not p1.exists() or not p2.exists():
+    if not p1.exists():
         return ["no T1 labels yet: needs human annotation under docs/annotation/GUIDELINES.md (pending human)"], {}
-    m = agreement(read_pass(p1), read_pass(p2))
+    first = read_pass(p1)
+    metrics: dict[str, Any] = {
+        "items_pass1": len({r["item"] for r in first}),
+        "edges_pass1": len(first),
+        "uncertain_pass1": sum(1 for r in first if r.get("uncertain")),
+        "model_only": sum(1 for r in first if r["origin"] == "model-only"),
+    }
     probs = []
+    if metrics["model_only"]:
+        probs.append(
+            f"{metrics['model_only']} of {len(first)} labels are model-only (not human-verified); T1 needs every label "
+            "verified by a human (DATA.md §5)"
+        )
+    if not p2.exists():
+        probs.append("no second pass (labels/pass2.jsonl): agreement cannot be measured (pending human)")
+        return probs, metrics
+    m = agreement(first, read_pass(p2))
+    metrics |= m
     if m["share_double"] < SHARE_MIN:
         probs.append(f"only {m['share_double']:.0%} of items double-annotated (need {SHARE_MIN:.0%})")
     if m["edge_f1"] is None or m["edge_f1"] < F1_MIN:
         probs.append(f"edge-set F1 {m['edge_f1']} < {F1_MIN}")
     if m["kappa_types"] is None or m["kappa_types"] < KAPPA_MIN:
         probs.append(f"Cohen's kappa {m['kappa_types']} < {KAPPA_MIN}")
-    return probs, m
+    return probs, metrics

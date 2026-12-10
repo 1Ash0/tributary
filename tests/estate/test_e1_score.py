@@ -10,7 +10,9 @@ from estate.score.e1 import Counts, bootstrap_f1, capture, compare, dataset_name
 PG = "postgres://warehouse:5432"
 
 
-def event(job: str, ins: list[str], outs: list[str], cols: dict[str, list[tuple[str, str, str]]] | None = None) -> dict[str, Any]:
+def event(
+    job: str, ins: list[str], outs: list[str], cols: dict[str, list[tuple[str, str, str]]] | None = None
+) -> dict[str, Any]:
     def ds(n: str) -> dict[str, Any]:
         d: dict[str, Any] = {"namespace": PG, "name": f"estate.{n}", "facets": {}}
         if cols and n in cols:
@@ -18,7 +20,12 @@ def event(job: str, ins: list[str], outs: list[str], cols: dict[str, list[tuple[
             for dst, src, sub in cols[n]:
                 st, sc = src.rsplit(".", 1)
                 fields.setdefault(dst, {"inputFields": []})["inputFields"].append(
-                    {"namespace": PG, "name": f"estate.{st}", "field": sc, "transformations": [{"type": "DIRECT", "subtype": sub}] if sub else []}
+                    {
+                        "namespace": PG,
+                        "name": f"estate.{st}",
+                        "field": sc,
+                        "transformations": [{"type": "DIRECT", "subtype": sub}] if sub else [],
+                    }
                 )
             d["facets"]["columnLineage"] = {"fields": fields}
         return d
@@ -31,7 +38,11 @@ MANIFEST = {
         {"id": "d.a", "outputs": ["mart.x"]},
         {"id": "d.b", "outputs": ["mart.y"]},
     ],
-    "table_edges": [{"src": "stg.s", "dst": "mart.x"}, {"src": "stg.t", "dst": "mart.x"}, {"src": "mart.x", "dst": "mart.y"}],
+    "table_edges": [
+        {"src": "stg.s", "dst": "mart.x"},
+        {"src": "stg.t", "dst": "mart.x"},
+        {"src": "mart.x", "dst": "mart.y"},
+    ],
     "column_edges": [
         {"src": "stg.s.v", "dst": "mart.x.v", "type": "identity"},
         {"src": "stg.t.w", "dst": "mart.x.w", "type": "aggregation"},
@@ -76,7 +87,7 @@ def test_refuses_without_registered_prereg(tmp_path: Path) -> None:
 
 
 def test_quoted_status_in_a_draft_does_not_register() -> None:
-    from estate.score.e1 import ROOT
+    from tools.config import ROOT
 
     p = ROOT / "docs" / "experiments" / "E1_lineage_accuracy.md"
     problem = preregistration_problem(p)

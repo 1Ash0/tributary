@@ -73,9 +73,21 @@ class Counts:
     def metrics(self) -> dict[str, float | int | None]:
         p = self.tp / (self.tp + self.fp) if self.tp + self.fp else None
         r = self.tp / (self.tp + self.fn) if self.tp + self.fn else None
-        f1 = 2 * p * r / (p + r) if p is not None and r is not None and p + r else (0.0 if p is not None or r is not None else None)
+        f1 = (
+            2 * p * r / (p + r)
+            if p is not None and r is not None and p + r
+            else (0.0 if p is not None or r is not None else None)
+        )
         over = self.fp / (self.tp + self.fp) if self.tp + self.fp else None
-        return {"tp": self.tp, "fp": self.fp, "fn": self.fn, "precision": p, "recall": r, "f1": f1, "over_approximation": over}
+        return {
+            "tp": self.tp,
+            "fp": self.fp,
+            "fn": self.fn,
+            "precision": p,
+            "recall": r,
+            "f1": f1,
+            "over_approximation": over,
+        }
 
 
 # --------------------------------------------------------------------------- normalisation
@@ -134,11 +146,7 @@ def truth_for(manifest: dict[str, Any]) -> dict[str, tuple[set[Edge], dict[Edge,
     for t in manifest["tasks"]:
         outs = set(t["outputs"])
         tables = {(e["src"], e["dst"]) for e in manifest["table_edges"] if e["dst"] in outs}
-        cols = {
-            (e["src"], e["dst"]): e["type"]
-            for e in manifest["column_edges"]
-            if e["dst"].rsplit(".", 1)[0] in outs
-        }
+        cols = {(e["src"], e["dst"]): e["type"] for e in manifest["column_edges"] if e["dst"].rsplit(".", 1)[0] in outs}
         out[t["id"]] = (tables, cols)
     return out
 
@@ -232,7 +240,9 @@ def main(argv: list[str] | None = None) -> int:
     by_tag: dict[str, list[str]] = defaultdict(list)
     for t, r in per_task.items():
         by_tag[r["coverage_tag"]].append(t)
-    commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=False).stdout.strip()
+    commit = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=False
+    ).stdout.strip()
     result = {
         "experiment": "E1",
         "source": "extracted-ol",
@@ -248,9 +258,7 @@ def main(argv: list[str] | None = None) -> int:
             lvl: bootstrap_f1(per_task, lvl, prereg["bootstrap_resamples"], prereg["seed"]) for lvl in ("table", "column")
         },
         "by_coverage_tag": {tag: aggregate(per_task, ts) for tag, ts in sorted(by_tag.items())},
-        "per_task": {
-            t: r | {"table": r["table"].metrics(), "column": r["column"].metrics()} for t, r in per_task.items()
-        },
+        "per_task": {t: r | {"table": r["table"].metrics(), "column": r["column"].metrics()} for t, r in per_task.items()},
     }
     out = ROOT / "results" / "e1" / f"{datetime.now(UTC):%Y%m%dT%H%M%S}_{commit[:7]}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
