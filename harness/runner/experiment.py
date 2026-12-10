@@ -1,0 +1,177 @@
+"""C9 experiment runner: runs a preregistered experiment's arms and writes a result bundle.
+
+    python -m harness.runner.experiment harness/configs/E2.yaml
+
+Refuses unless (rule 8) the config's preregistration is registered and committed, and (rule 2) the latest full
+`make data-audit` report passed. For each arm: build the arm's lakehouse (default, a faulted copy, or the oracle),
+run the agent process (separate, truth-guarded), grade every reply in this process with the bank's checkers, and
+compute accuracy with bootstrap CIs plus the configured paired comparisons. The bundle under results/bundles/
+records commit, data version, bank hash, models, seeds, tier and every raw reply (rule 3).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from estate.score.e1 import preregistration_problem
+from harness.faults.synthetic import copy_lakehouse, inject, write_log
+from harness.questions import bank as qb
+from harness.stats import ci, paired_difference
+from tools.config import ROOT
+
+
+def audit_problem(results: Path = ROOT / "results" / "data-audit") -> str | None:
+    reports = sorted(results.glob("*_full.json")) if results.exists() else []
+    if not reports:
+        return "no full data-audit report (run make data-audit)"
+    rep = json.loads(reports[-1].read_text(encoding="utf-8"))
+    bad = [g["gate"] for g in rep["gates"] if g["status"] != "pass"]
+    return f"latest full data audit ({reports[-1].name}) has failing gates {bad}" if bad else None
+
+
+def git(*args: str) -> str:
+    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, check=False).stdout.strip()
+
+
+def arm_lakehouse(arm: dict[str, Any], work: Path, seed: int) -> tuple[Path, list[dict[str, Any]]]:
+    kind = arm.get("lakehouse", "default")
+    if kind == "default" and not arm.get("faults"):
+        return ROOT / "datasets" / "lakehouse", []
+    if kind == "oracle":
+        from harness.oracle import build_oracle
+
+        root = work / f"lakehouse_{arm['name']}"
+        build_oracle(root)
+        return root, []
+    root = work / f"lakehouse_{arm['name']}"
+    lh = copy_lakehouse(ROOT / "datasets" / "lakehouse", root)
+    log: list[dict[str, Any]] = []
+    for f in arm.get("faults", []):
+        inj = inject(lh, f["recipe"], int(f["n"]), seed)
+        write_log(work / f"faults_{arm['name']}_{f['recipe']}.json", inj, {"seed": seed, **f})
+        log += [{"recipe": i.recipe, "target": i.target, "detail": i.detail} for i in inj]
+    return root, log
+
+
+def run_arm(arm: dict[str, Any], prompts: Path, work: Path, seed: int, repeat: int) -> Path:
+    root, _ = arm_lakehouse(arm, work, seed)
+    out = work / f"answers_{arm['name']}_r{repeat}.jsonl"
+    cmd = [
+        sys.executable,
+        "-m",
+        "harness.runner.agent",
+        "--agent",
+        arm["agent"],
+        "--lakehouse",
+        str(root),
+        "--prompts",
+        str(prompts),
+        "--out",
+        str(out),
+        "--agent-id",
+        f"{arm['name']}-r{repeat}",
+        "--role",
+        arm.get("role", "analyst"),
+        "--clearances",
+        ",".join(arm.get("clearances", [])),
+    ]
+    if arm.get("model"):
+        cmd += ["--model", arm["model"]]
+    if arm.get("no_context"):
+        if arm["agent"] != "llm":
+            raise ValueError("no_context applies to the llm agent only")
+        cmd.append("--no-tools")
+    subprocess.run(cmd, cwd=ROOT, check=True)
+    return out
+
+
+def grade_file(answers: Path, questions: dict[str, qb.Question], manifest: dict[str, Any]) -> list[dict[str, Any]]:
+    out = []
+    for line in answers.read_text(encoding="utf-8").splitlines():
+        a = json.loads(line)
+        q = questions[a["id"]]
+        out.append({"id": q.id, "category": q.category, **qb.grade(q, a["reply"], manifest), "error": a.get("error")})
+    return out
+
+
+def summarise(grades: list[dict[str, Any]]) -> dict[str, Any]:
+    acc = ci([float(g["correct"]) for g in grades])
+    f1 = ci([float(g["f1"]) for g in grades])
+    cats: dict[str, list[float]] = {}
+    for g in grades:
+        cats.setdefault(g["category"], []).append(float(g["correct"]))
+    return {
+        "n": len(grades),
+        "accuracy": acc,
+        "f1": f1,
+        "errors": sum(1 for g in grades if g["error"]),
+        "by_category": {c: ci(v) for c, v in sorted(cats.items())},
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("config")
+    args = ap.parse_args(argv)
+    cfg = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
+    for problem in (preregistration_problem(ROOT / cfg["prereg"]), audit_problem()):
+        if problem:
+            print(f"{cfg['experiment']}: REFUSED: {problem}", file=sys.stderr)
+            return 2
+    manifest = json.loads(qb.MANIFEST.read_text(encoding="utf-8"))
+    questions = {q.id: q for q in qb.load()}
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    work = ROOT / "results" / "bundles" / f"{cfg['experiment']}_{stamp}_{git('rev-parse', '--short', 'HEAD')}"
+    work.mkdir(parents=True)
+    arms: dict[str, Any] = {}
+    per_q: dict[str, dict[str, float]] = {}
+    for arm in cfg["arms"]:
+        grades = []
+        for rep in range(int(cfg.get("repeats", 1))):
+            g = grade_file(run_arm(arm, qb.PROMPTS, work, int(cfg["seed"]), rep), questions, manifest)
+            (work / f"grades_{arm['name']}_r{rep}.jsonl").write_text(
+                "".join(json.dumps(x) + "\n" for x in g), encoding="utf-8"
+            )
+            grades += g
+        arms[arm["name"]] = summarise(grades)
+        per_q[arm["name"]] = {g["id"]: float(g["correct"]) for g in grades}
+    comparisons = {f"{a}-{b}": paired_difference(per_q[a], per_q[b]) for a, b in cfg.get("compare", [])}
+    bundle = {
+        "experiment": cfg["experiment"],
+        "prereg": cfg["prereg"],
+        "commit": git("rev-parse", "HEAD"),
+        "dirty": bool(git("status", "--porcelain")),
+        "data_version": manifest["content_sha256"],
+        "tier": manifest["tier"],
+        "bank_sha256": qb.bank_sha256(list(questions.values())),
+        "seed": cfg["seed"],
+        "config": cfg,
+        "arms": arms,
+        "comparisons": comparisons,
+        "finished_at": datetime.now(UTC).isoformat(),
+    }
+    (work / "bundle.json").write_text(json.dumps(bundle, indent=2, default=str), encoding="utf-8")
+    print(
+        json.dumps(
+            {
+                "bundle": str(work.relative_to(ROOT)),
+                "arms": {k: v["accuracy"] for k, v in arms.items()},
+                "comparisons": comparisons,
+            },
+            indent=2,
+            default=str,
+        )
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

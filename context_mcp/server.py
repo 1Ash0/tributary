@@ -119,7 +119,9 @@ def main() -> None:
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(JsonlExporter(ROOT / "results" / "traces" / f"{subject.id}.jsonl")))
     trace.set_tracer_provider(provider)
-    svc = ContextService(Lakehouse.open(), agent_dsn(admin), subject, tracer=provider.get_tracer("tributary.context_mcp"))
+    root = os.environ.get("TRIBUTARY_LAKEHOUSE")  # experiment arms point the server at their own lakehouse copy
+    lh = Lakehouse.open(Path(root) if root else None)
+    svc = ContextService(lh, agent_dsn(admin), subject, tracer=provider.get_tracer("tributary.context_mcp"))
     build(svc).run("stdio")
 
 

@@ -1,0 +1,14 @@
+# E7 fault robustness (synthetic recipes only until real recipes are mined). Locked until registered.
+experiment: E7
+prereg: docs/experiments/E7_fault_robustness.md
+seed: 20261211
+repeats: 1
+arms:
+  - {name: clean, agent: llm, model: openai/gpt-oss-20b}
+  - {name: dropped_edges, agent: llm, model: openai/gpt-oss-20b, faults: [{recipe: drop_edge, n: 15}]}
+  - {name: false_edges, agent: llm, model: openai/gpt-oss-20b, faults: [{recipe: false_edge, n: 15}]}
+  - {name: dropped_tags, agent: llm, model: openai/gpt-oss-20b, faults: [{recipe: drop_tag, n: 5}]}
+compare:
+  - [clean, dropped_edges]
+  - [clean, false_edges]
+  - [clean, dropped_tags]

@@ -107,6 +107,31 @@ class GroqProvider:
         raise ProviderError(f"groq gave no valid reply after retries ({last_err})")
 
 
+def chat_tools(p: GroqProvider, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> dict[str, Any]:
+    """One chat turn with OpenAI-style tool definitions; returns the assistant message (may hold tool_calls)
+    plus `_request_id` and `_usage`. Same spacing and retry rules as complete_json."""
+    body: dict[str, Any] = {"model": p.model, "temperature": 0, "messages": messages}
+    if tools:  # an empty list means a no-context arm: the model answers from the question alone
+        body |= {"tools": tools, "tool_choice": "auto"}
+    last = ""
+    for attempt in range(4):
+        wait = p.min_interval_s - (time.monotonic() - p._last)
+        if wait > 0:
+            time.sleep(wait)
+        p._last = time.monotonic()
+        r = httpx.post(GROQ_URL, json=body, timeout=p.timeout_s, headers={"Authorization": f"Bearer {p.api_key}"})
+        if r.status_code == 429 or r.status_code >= 500:
+            last = f"HTTP {r.status_code}"
+            time.sleep(float(r.headers.get("retry-after", 2 ** (attempt + 1))))
+            continue
+        if r.status_code != 200:
+            raise ProviderError(f"groq HTTP {r.status_code}: {r.text[:200]}")
+        payload = r.json()
+        msg: dict[str, Any] = payload["choices"][0]["message"]
+        return msg | {"_request_id": payload.get("id"), "_usage": payload.get("usage", {})}
+    raise ProviderError(f"groq gave no reply after retries ({last})")
+
+
 def read_key() -> str | None:
     if os.environ.get("GROQ_API_KEY"):
         return os.environ["GROQ_API_KEY"]

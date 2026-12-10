@@ -1,0 +1,12 @@
+# E2 cost of lineage error. Runs only when docs/experiments/E2_cost_of_lineage_error.md is registered.
+experiment: E2
+prereg: docs/experiments/E2_cost_of_lineage_error.md
+seed: 20261211
+repeats: 2
+arms:
+  - {name: captured_llm, agent: llm, model: openai/gpt-oss-20b, lakehouse: default}
+  - {name: true_llm, agent: llm, model: openai/gpt-oss-20b, lakehouse: oracle}   # needs the ADR-025 decision
+  - {name: no_context_llm, agent: llm, model: openai/gpt-oss-20b, no_context: true}
+  - {name: captured_baseline, agent: baseline, lakehouse: default}
+compare:
+  - [true_llm, captured_llm]
