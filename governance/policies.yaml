@@ -1,0 +1,14 @@
+# ABAC rules for the context server (C7). First matching deny wins; no matching allow = deny.
+rules:
+  - id: allow-metadata-read
+    effect: allow
+    when: {actions: [search, get_asset, get_lineage, get_definition, get_classifications]}
+  - id: allow-data-read
+    effect: allow
+    when: {actions: [read_data], roles: [analyst, steward]}
+  - id: deny-pii-without-clearance
+    effect: deny
+    when: {actions: [read_data], tag_prefix: "pii:", missing_clearance: pii}
+  - id: allow-observation
+    effect: allow
+    when: {actions: [record_observation], roles: [analyst, steward, enrichment]}

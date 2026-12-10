@@ -17,7 +17,7 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
 [tool.mypy]
 python_version = "3.13"
 strict = true
-files = ["estate", "tools", "tests", "lineage", "lakehouse", "workflows", "agents"]
+files = ["estate", "tools", "tests", "lineage", "lakehouse", "workflows", "agents", "governance", "context_mcp"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

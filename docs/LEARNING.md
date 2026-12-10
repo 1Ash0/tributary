@@ -65,3 +65,5 @@ Work Claude Code did while a required gate was open (ADR-011). Newest last.
 | 2026-12-11 | M2 C4: Iceberg metadata lakehouse (PyIceberg, SQLite catalog, DuckDB queries) | M2 | G15, G16, G17, G18 |
 | 2026-12-11 | M3 C5: durable ingestion workflow (cut: plain Python, ADR) | M3 | G19 |
 | 2026-12-11 | M3 C6: enrichment agents (Groq provider, stub offline) | M3 | G20, G21, G22 |
+| 2026-12-11 | M4 C7: propagation and ABAC policy decision point | M4 | G23, G24 |
+| 2026-12-11 | M4 C8: context MCP server with audit, lineage and OTel | M4 | G25, G26 |
