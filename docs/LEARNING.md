@@ -61,3 +61,4 @@ Work Claude Code did while a required gate was open (ADR-011). Newest last.
 | 2026-12-11 | M1 slice 3b: deterministic synthetic PII generator and injection, PII DQ checks, DQ11 for manifest and PII | M1 | G04, G09 |
 | 2026-12-11 | M1 slice 4: dbt models, task SQL, DQ8 perturbation testing | M1 | G04, G09 |
 | 2026-12-11 | M1 slice 5: Airflow image, seven Estate Dags, make run, OpenLineage event capture | M1 | G06, G07, G08 |
+| 2026-12-11 | M2 C3: SQL column-lineage engine (sqlglot) | M2 | G12, G13, G14 |

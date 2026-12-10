@@ -262,3 +262,10 @@ Decision:
 6. PII tables are created once and then truncated and refilled, because dbt views depend on them.
 7. `make run` (tools/run_estate.py) starts services, waits for all Dags to parse without import errors, unpauses, triggers ingest, waits for one finished run of each Dag, and writes `results/runs/<stamp>_<commit>.json`.
 Consequences: a full run takes about 7 minutes, 5 of them the approval timeout.
+
+## ADR-020: C3 SQL lineage engine design
+Date: 2026-12-11
+Status: accepted 2026-12-11 (M2)
+Decision: `lineage/engine.py` uses sqlglot 30.35.0 (pinned): parse, qualify against a crawled schema (`lineage/crawl.py`, information_schema), then its own scope traversal. Direct edge type = strongest construct on the path (aggregation > window > conditional > transformation > identity); indirect edges filter / join / group_by from every scope the output reads. PARTITION BY keys are group_by, not value inputs; count(*) reads no column. Handles SELECT, CTAS, INSERT…SELECT, MERGE; other statements raise `Unsupported`. Provenance `parsed-sql`; confidence 0.5 where a table was not in the crawled schema.
+Rules were written from the SQL semantics and tested on hand-written SQL only, **not tuned against the T2 manifest**, so scoring C3 in E1 is not contaminated. On the Estate's 15 dbt models and task SQL: 17 statements analysed, 0 failures, 0 warnings (smoke check, no accuracy computed).
+Known gaps: Jinja is not rendered (T1 corpus models need compiled SQL first); UNNEST, QUALIFY in BigQuery and dbt macros follow sqlglot's support; correlated EXISTS columns are not yet indirect edges.
