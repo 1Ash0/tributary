@@ -21,8 +21,6 @@ dependency through counts_for_gmv stayed invisible; found 2026-12-11).
 
 from __future__ import annotations
 
-import json
-import subprocess
 import time
 from collections import defaultdict, deque
 from collections.abc import Callable, Iterable
@@ -34,11 +32,11 @@ import psycopg
 import yaml
 from psycopg import sql
 
+from estate.dbt_compile import compile_dbt
 from estate.generator.manifest import build_manifest
 from estate.tasks import log_row_counts, run_statements
-from tools.config import ROOT, Config, path_of
+from tools.config import Config, path_of
 
-DBT_DIR = ROOT / "estate" / "dbt"
 FIXED_TS = datetime(2000, 1, 1, tzinfo=UTC)
 NUMERIC = r"^-?[0-9]+(\.[0-9]+)?$"
 TIMESTAMP = r"^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$"
@@ -63,25 +61,6 @@ class Outcome:
 
 
 # --------------------------------------------------------------------------- builders
-
-
-def dbt_executable() -> str:
-    exe = ROOT / ".venvs" / "dbt" / "Scripts" / "dbt.exe"
-    return str(exe if exe.exists() else ROOT / ".venvs" / "dbt" / "bin" / "dbt")
-
-
-def compile_dbt() -> dict[str, Any]:
-    r = subprocess.run(
-        [dbt_executable(), "compile", "--project-dir", str(DBT_DIR), "--profiles-dir", str(DBT_DIR), "--quiet"],
-        capture_output=True,
-        text=True,
-        cwd=ROOT,
-        check=False,
-    )
-    if r.returncode:
-        raise RuntimeError(f"dbt compile failed: {(r.stdout + r.stderr)[-1500:]}")
-    manifest: dict[str, Any] = json.loads((DBT_DIR / "target" / "manifest.json").read_text(encoding="utf-8"))
-    return manifest
 
 
 def recreate(name: str, code: str) -> Callable[[psycopg.Connection[Any]], None]:

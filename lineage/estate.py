@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import sys
 
-from estate.checks.perturbation import compile_dbt
+from estate.dbt_compile import compile_dbt
 from estate.sql import statements
 from lineage.crawl import crawl_schema
 from lineage.engine import Lineage, Unsupported, analyze

@@ -22,6 +22,7 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor, SpanExporter, Sp
 
 from context_mcp.service import ContextService, Denied
 from governance.policy import Subject
+from harness.isolation.guard import agent_dsn, ensure_agent_role, install
 from lakehouse.store import Lakehouse
 from tools.config import ROOT, load_config, warehouse_dsn
 
@@ -111,13 +112,14 @@ def build(service: ContextService) -> MCPServer:
 
 
 def main() -> None:
+    admin = warehouse_dsn(load_config())
+    ensure_agent_role(admin)  # before the guard: needs the admin role, reads no truth
+    install()  # from here on this process cannot open truth/ (DQ9)
     subject = subject_from_env()
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(JsonlExporter(ROOT / "results" / "traces" / f"{subject.id}.jsonl")))
     trace.set_tracer_provider(provider)
-    svc = ContextService(
-        Lakehouse.open(), warehouse_dsn(load_config()), subject, tracer=provider.get_tracer("tributary.context_mcp")
-    )
+    svc = ContextService(Lakehouse.open(), agent_dsn(admin), subject, tracer=provider.get_tracer("tributary.context_mcp"))
     build(svc).run("stdio")
 
 

@@ -6,7 +6,7 @@
 Built so far: DQ1 to DQ6 on the raw Olist layer and the synthetic PII tables, DQ7 on the truth manifest,
 DQ11 on the manifest and PII (staging and marts join in slice 4).
 DQ8 by perturbation over dbt and task SQL (slice 4).
-Not built yet: DQ9 (C9), DQ10 (M5), DQ12 (annotation).
+DQ9 and DQ10 live in estate/checks/harness_gates.py; DQ10 and DQ12 need human review to pass.
 Every run writes a JSON report to <results_dir>/data-audit/ with the commit, spec hash and data version.
 """
 
@@ -32,6 +32,7 @@ from psycopg import sql
 
 from estate.checks.annotation import dq12_problems
 from estate.checks.determinism import COVERS, PENDING, fingerprint_in_subprocess
+from estate.checks.harness_gates import dq9_problems, dq10_problems
 from estate.checks.manifest_validity import validate_manifest
 from estate.checks.perturbation import run_dq8
 from estate.generator.manifest import build_manifest, spec_sha256
@@ -455,6 +456,19 @@ def dq11(ctx: Context) -> GateResult:
     return r
 
 
+# --------------------------------------------------------------------------- DQ9 isolation, DQ10 question bank
+
+
+def dq9(ctx: Context) -> GateResult:
+    problems, metrics = dq9_problems(warehouse_dsn(ctx.cfg))
+    return GateResult("DQ9", "fail" if problems else "pass", problems, metrics)
+
+
+def dq10(ctx: Context) -> GateResult:
+    problems, metrics = dq10_problems()
+    return GateResult("DQ10", "fail" if problems else "pass", problems, metrics)
+
+
 # --------------------------------------------------------------------------- DQ12 annotation quality
 
 
@@ -472,10 +486,12 @@ GATES: dict[str, Callable[[Context], GateResult]] = {
     "DQ6": dq6,
     "DQ7": dq7,
     "DQ8": dq8,
+    "DQ9": dq9,
+    "DQ10": dq10,
     "DQ11": dq11,
     "DQ12": dq12,
 }
-NEEDS_WAREHOUSE = {"DQ2", "DQ3", "DQ4", "DQ5", "DQ6", "DQ8", "DQ11"}
+NEEDS_WAREHOUSE = {"DQ2", "DQ3", "DQ4", "DQ5", "DQ6", "DQ8", "DQ9", "DQ11"}
 
 
 # --------------------------------------------------------------------------- report
