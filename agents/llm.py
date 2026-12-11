@@ -149,15 +149,25 @@ def chat_tools(p: GroqProvider, messages: list[dict[str, Any]], tools: list[dict
     raise ProviderError(f"groq gave no reply after retries ({last})")
 
 
+# One account only. GROQ_API_KEY_1 is accepted as the same single key when GROQ_API_KEY is absent; further
+# numbered keys are deliberately ignored: rotating accounts to get around per-account limits is not allowed.
+KEY_NAMES = ("GROQ_API_KEY", "GROQ_API_KEY_1")
+
+
 def read_key() -> str | None:
-    if os.environ.get("GROQ_API_KEY"):
-        return os.environ["GROQ_API_KEY"]
+    for name in KEY_NAMES:
+        if os.environ.get(name):
+            return os.environ[name]
     env = ROOT / ".env"
     if env.exists():
+        found = {}
         for line in env.read_text(encoding="utf-8").splitlines():
             k, _, v = line.partition("=")
-            if k.strip() == "GROQ_API_KEY" and v.strip():
-                return v.strip().strip('"').strip("'")
+            if k.strip() in KEY_NAMES and v.strip():
+                found[k.strip()] = v.strip().strip('"').strip("'")
+        for name in KEY_NAMES:
+            if name in found:
+                return found[name]
     return None
 
 
