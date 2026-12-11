@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from governance.policy import Subject, decide, load_policy
 from governance.propagation import Tag, declared_policy, declared_seeds, propagate
 
@@ -45,3 +47,14 @@ def test_policy() -> None:
     assert decide(analyst, "get_lineage", pii, rules).allow
     assert not decide(Subject("e", "enrichment"), "read_data", frozenset(), rules).allow
     assert not decide(analyst, "drop_table", frozenset(), rules).allow
+
+
+def test_policy_rejects_unknown_condition_keys(tmp_path: Path) -> None:
+    import pytest
+
+    from governance.policy import load_policy
+
+    bad = tmp_path / "p.yaml"
+    bad.write_text("rules:\n  - id: r1\n    effect: allow\n    when: {action: [read_data]}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="unknown condition"):
+        load_policy(bad)

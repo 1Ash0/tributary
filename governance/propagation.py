@@ -5,7 +5,8 @@ is in `carries`. Indirect edges (filter/join/group_by into a table) never carry 
 fixed point over the graph, with the path recorded so every derived tag can be explained.
 
 Seeds come from declarations (estate/spec/pii.yaml, provenance `declared`); lineage comes from the lakehouse.
-A propagated tag keeps the provenance of the weakest kind of evidence used: the lineage edge's provenance.
+A propagated tag takes the provenance of the first lineage edge on its path (the edge that left the declared
+seed); the full path is kept, so every edge's own provenance stays inspectable in the lakehouse.
 """
 
 from __future__ import annotations

@@ -16,6 +16,7 @@ from typing import Any
 import yaml
 
 POLICY = Path(__file__).with_name("policies.yaml")
+WHEN_KEYS = frozenset({"actions", "roles", "tag_prefix", "untagged", "missing_clearance"})
 
 
 @dataclass(frozen=True)
@@ -40,6 +41,13 @@ def load_policy(path: Path = POLICY) -> list[dict[str, Any]]:
     for r in rules:
         if r["effect"] not in ("allow", "deny"):
             raise ValueError(f"rule {r['id']}: effect must be allow or deny")
+        # An unknown condition key would be ignored by matches(), silently widening the rule to every request.
+        unknown = set(r.get("when", {})) - WHEN_KEYS
+        if unknown:
+            raise ValueError(f"rule {r['id']}: unknown condition(s) {sorted(unknown)}")
+        extra = set(r) - {"id", "effect", "when", "description"}
+        if extra:
+            raise ValueError(f"rule {r['id']}: unknown field(s) {sorted(extra)}")
     return rules
 
 
