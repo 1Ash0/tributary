@@ -33,3 +33,11 @@ registration" but fixed none. Fixed now, before anything ran:
   it is deprecated the run waits for a further amendment rather than silently switching.
 - The "truth lineage (oracle)" arm runs under the conditions of ADR-026 (built per run in the bundle, context
   facts only, oracle: source refs, guarded agent process).
+
+## Amendment 2 (2026-12-11, before any E5 score; registered on top of d565280)
+The fault arm's recipe was not fixed. Fixed now: C9 `drop_edge`, n = 15, seed 20261211 (same as E7), applied
+to a logical copy of the lakehouse; injection log kept with the result. Propagation arms are computed by
+running the C7 propagation over each arm's lineage alone (truth = manifest column edges; parsed-sql and
+extracted-ol = the lakehouse's current lineage_column edges of that provenance), so they do not mix.
+H3 (agent exposure through the context server) needs an agent harness for E5 that is not built; it is not
+scored until a further amendment, and is reported as not run.

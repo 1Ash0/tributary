@@ -209,7 +209,7 @@ def bootstrap_f1(per_task: dict[str, Any], level: str, n: int, seed: int) -> tup
 def preregistration_problem(path: Path = PREREG) -> str | None:
     """None if the preregistration exists, says `Status: registered`, and is committed unchanged; else why not."""
     try:
-        rel = path.resolve().relative_to(ROOT).as_posix()
+        rel = path.resolve().relative_to(ROOT.resolve()).as_posix()
     except ValueError:
         return f"{path} is outside the repository"
     if not path.exists():
@@ -252,7 +252,7 @@ def main(argv: list[str] | None = None) -> int:
         "dirty": state["dirty"],
         "manifest_sha256": manifest["content_sha256"],
         "data_version": manifest["data_version"],
-        "run_record": str(run_path.relative_to(ROOT)),
+        "run_record": str(run_path.resolve().relative_to(ROOT.resolve())),
         "seed": prereg["seed"],
         "model": None,
         "overall": aggregate(per_task, per_task),
