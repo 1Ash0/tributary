@@ -78,7 +78,7 @@ ingest: warehouse
 	$(PY) -m workflows.ingest
 
 score-e3:
-	$(PY) -m estate.score.e3 --run $(RUN)
+	$(PY) -m estate.score.e3 --run $(RUN)  # RUN = path of a results/enrichment run record
 
 score:
 	$(PY) -m estate.score.e1

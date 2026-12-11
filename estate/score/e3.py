@@ -1,6 +1,6 @@
 """E3 scorer: enrichment quality of the PII classifier and glossary linker against T2 truth.
 
-    python -m estate.score.e3 --run RUN_RECORD_TIMESTAMP     # refuses unless E3 is registered (rule 8)
+    python -m estate.score.e3 --run results/enrichment/<run record>.json   # refuses unless E3 is registered (rule 8)
 
 PII truth (positives): every column in truth `pii` plus every column it `propagates_to` (they hold the same
 values). Universe: the columns the agent was asked about. Link truth: the glossary `links`. Metrics: precision,
@@ -20,8 +20,9 @@ from pathlib import Path
 from typing import Any
 
 from estate.score.e1 import preregistration_problem
+from harness.stats import percentile_interval
 from lakehouse.store import Lakehouse
-from tools.config import ROOT
+from tools.config import ROOT, git_state
 
 PREREG = ROOT / "docs" / "experiments" / "E3_enrichment_quality.md"
 SEED, RESAMPLES, BINS = 20261211, 2000, 10
@@ -70,7 +71,7 @@ def bootstrap(units: list[tuple[int, int, int]], n: int = RESAMPLES, seed: int =
         if f is not None:
             vals.append(f)
     vals.sort()
-    return [vals[int(0.025 * len(vals))], vals[int(0.975 * len(vals)) - 1]] if vals else [None, None]
+    return list(percentile_interval(vals)) if vals else [None, None]
 
 
 def score_pii(obs: list[dict[str, Any]], truth: set[str]) -> dict[str, Any]:
@@ -107,26 +108,47 @@ def score_links(obs: list[dict[str, Any]], manifest: dict[str, Any]) -> dict[str
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run", required=True, help="recorded_at of the enrichment run (from results/enrichment/*.json)")
+    ap.add_argument("--run", required=True, type=Path, help="run record written by agents.enrichment.run")
     ap.add_argument("--manifest", default=str(ROOT / "truth" / "manifest.json"))
     args = ap.parse_args(argv)
     problem = preregistration_problem(PREREG)
     if problem:
         print(f"make score (E3): REFUSED, rule 8: {problem}", file=sys.stderr)
         return 2
+    record = json.loads(args.run.read_text(encoding="utf-8"))
     manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
     obs = [
         o
         for o in Lakehouse.open().arrow("observations").to_pylist()
-        if o["provenance"] == "agent-suggested" and o["recorded_at"].isoformat() == args.run
+        if o["provenance"] == "agent-suggested" and o["recorded_at"].isoformat() == record["recorded_at"]
     ]
-    out = {
-        "pii": score_pii([o for o in obs if o["kind"] == "pii_classification"], pii_truth(manifest)),
-        "links": score_links([o for o in obs if o["kind"] == "glossary_link"], manifest),
+    if not obs:  # a mismatch must not score as an empty run
+        print(f"E3: no observations recorded at {record['recorded_at']}", file=sys.stderr)
+        return 2
+    kinds = {o["kind"] for o in obs}
+    state = git_state(require=True)
+    out: dict[str, Any] = {
+        "experiment": "E3",
+        **state,
+        "run_record": str(args.run.resolve().relative_to(ROOT.resolve())),
+        "agent": record["agent"],
+        "provider": record["provider"],
+        "model": record.get("model"),
         "tier": manifest["tier"],
         "data_version": manifest["content_sha256"],
+        "seed": SEED,
     }
-    print(json.dumps(out, indent=2, default=str))
+    if "pii_classification" in kinds:
+        out["pii"] = score_pii([o for o in obs if o["kind"] == "pii_classification"], pii_truth(manifest))
+    if "glossary_link" in kinds:
+        out["links"] = score_links([o for o in obs if o["kind"] == "glossary_link"], manifest)
+    dest = ROOT / "results" / "e3" / f"{args.run.stem}__{state['commit'][:7]}.json"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text(json.dumps(out, indent=1, default=str) + "\n", encoding="utf-8")
+    for k in ("pii", "links"):
+        if k in out:
+            print(k, {m: out[k][m] for m in ("precision", "recall", "f1", "f1_ci95", "ece")})
+    print(f"wrote {dest.relative_to(ROOT)}")
     return 0
 
 
