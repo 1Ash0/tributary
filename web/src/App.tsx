@@ -73,7 +73,10 @@ function Shell({ d }: { d: All }) {
     const on = () => {
       const max = document.documentElement.scrollHeight - innerHeight;
       if (bar.current) bar.current.style.transform = `scaleX(${max > 0 ? scrollY / max : 0})`;
-      scene?.setPaused(!!sheet && sheet.getBoundingClientRect().top <= 0 && !ins);
+      const top = sheet ? sheet.getBoundingClientRect().top : Infinity;
+      scene?.setPaused(top <= 0 && !ins);
+      // the Next pill steps aside once the evidence sheet rises into view
+      document.documentElement.classList.toggle("sheet-near", top < innerHeight - 40);
     };
     addEventListener("scroll", on, { passive: true });
     on();

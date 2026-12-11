@@ -52,6 +52,13 @@ export function Inspector({ d, id, column, onClose }: { d: All; id: string; colu
   const head = useRef<HTMLHeadingElement>(null);
   useEffect(() => { setSel(column ?? null); }, [id, column]);
   useEffect(() => { head.current?.focus(); }, [id]);
+  // hand focus back to whatever opened the inspector (a search result is gone by then, so fall back to the search button)
+  const opener = useRef(document.activeElement as HTMLElement | null); // captured on first render, before focus moves
+  useEffect(() => () => {
+    const prev = opener.current;
+    const back = prev && prev.isConnected && prev !== document.body ? prev : document.querySelector<HTMLElement>(".nav .search");
+    back?.focus({ preventScroll: true });
+  }, []);
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === "Escape" && !document.querySelector(".palette") && onClose();
     addEventListener("keydown", esc);

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { All, E3Run, Fact } from "../data";
 import { fx, pct, PROVENANCE } from "../data";
-import { reach } from "../graph";
+import { e5Drops, reach } from "../graph";
 import { bus, R } from "../components/ui";
 import type { SurveyResult } from "../survey.worker";
 
@@ -14,11 +14,11 @@ function scoreboard(d: All): Row[] {
   const T = new Set(d.lineage.truth.map(key)), TI = new Set(d.lineage.truth_indirect.map(key));
   const carries = new Set(d.lineage.carries ?? []);
   const pairs = d.lineage.pii.flatMap((p) => p.propagates_to.map((t) => [p.column, t] as const));
-  const drop = new Set((d.results.e5?.fault.injected ?? []).map((x) => String((x as { target: string }).target)).filter((t) => t.includes("->")).map((t) => t.replace("->", ">")));
+  const faults = e5Drops(d), drop = faults.parsed;
   const arms: [string, string, string, (e: { src: string; dst: string }) => boolean, string][] = [
     ["extracted-ol", "OpenLineage", "Airflow's provider, out of the box", () => true, "extracted-ol"],
     ["parsed-sql", "Parsed SQL", "Tributary's parser over dbt and task SQL", () => true, "parsed-sql"],
-    ["faulty", "Parsed SQL, with faults", `the same, with E5's ${drop.size} dropped edges`, (e) => !drop.has(key(e)), "parsed-sql"],
+    ["faulty", "Parsed SQL, with faults", faults.offTarget.length ? `the same after E5's fault run: ${drop.size} of its ${faults.all.length} dropped edges hit Parsed SQL` : `the same, with E5's ${drop.size} dropped edges`, (e) => !drop.has(key(e)), "parsed-sql"],
     ["none", "No lineage", "what an agent has with no catalog", () => false, "none"],
   ];
   return arms.map(([id, name, what, keep, src]) => {
@@ -123,10 +123,29 @@ export function ScoreboardSection({ d }: { d: All }) {
         <div className="panel">
           <h3>Reproduce every number</h3>
           <p>Free stack, one laptop, preregistered experiments. Each dotted number opens the artifact behind it.</p>
-          <a className="btn ghost" href="https://github.com/1Ash0/tributary">Read the code</a>
+          <div className="row" style={{ gap: 8 }}>
+            <a className="btn ghost" href="https://github.com/1Ash0/tributary">Read the code</a>
+            <Cite commit={d.results.site_commit} />
+          </div>
         </div>
       </div>
     </section>
+  );
+}
+
+function Cite({ commit }: { commit?: string }) {
+  const [done, setDone] = useState(false);
+  const bib = `@misc{tributary2026,
+  title  = {Tributary: an open benchmark for data context layers},
+  author = {{Tributary contributors}},
+  year   = {2026},
+  note   = {Commit ${(commit ?? "").slice(0, 7) || "unknown"}},
+  url    = {https://github.com/1Ash0/tributary}
+}`;
+  return (
+    <button className="btn ghost" title={bib} onClick={() => navigator.clipboard?.writeText(bib).then(() => { setDone(true); setTimeout(() => setDone(false), 1400); })}>
+      {done ? "BibTeX copied" : "Cite (BibTeX)"}
+    </button>
   );
 }
 
@@ -289,10 +308,24 @@ export function AgentsSection({ d }: { d: All }) {
               </div>
             ))}
           </div>
-          <p className="small" style={{ marginTop: 14 }}>
-            Every model found every personal-data column, and the models were far better calibrated than the regex rules. On
-            glossary links they were right about two times in three while sounding sure every time.
-          </p>
+          {(() => {
+            // computed from the runs, so the sentence cannot drift from the bars above it
+            const links = runs.filter((r) => r.task === "links");
+            const pii = runs.filter((r) => r.task === "pii");
+            const allPii = pii.length > 0 && pii.every((r) => r.recall === 1);
+            const lo = Math.min(...links.map((r) => r.precision)), hi = Math.max(...links.map((r) => r.precision));
+            const bins = links.flatMap((r) => r.reliability);
+            const n = bins.reduce((a, b) => a + b.n, 0);
+            const conf = n ? bins.reduce((a, b) => a + b.n * b.mean_confidence, 0) / n : null;
+            return (
+              <p className="small" style={{ marginTop: 14 }}>
+                {allPii ? "Every method, the regex rules included, found every personal-data column; the models were far better calibrated about it. " : ""}
+                {links.length > 0 && conf != null && (
+                  <>On glossary links the models were right {pct(lo)}{hi - lo > 0.005 ? `–${pct(hi)}` : ""} of the time while stating about {pct(conf)} confidence.</>
+                )}
+              </p>
+            );
+          })()}
         </div>
         <div>
           {run && (
@@ -419,13 +452,13 @@ export function SurveySection({ d }: { d: All }) {
       <div className="cols even">
         <div>
           <div className={`drop ${over ? "over" : ""}`} role="button" tabIndex={0}
-            onClick={() => input.current?.click()} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && input.current?.click()}
+            onClick={() => input.current?.click()} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.current?.click(); } }}
             onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
             onDrop={(e) => { e.preventDefault(); setOver(false); onFile(e.dataTransfer.files[0]); }}>
             <div className="orb" />
             <p style={{ margin: "0 0 4px", font: "500 22px/1.2 var(--display)" }}>{busy ? "Reading…" : "Drop an OpenLineage log"}</p>
             <p className="small" style={{ margin: 0 }}>or click to choose a .jsonl or .json file; it stays on this machine</p>
-            <input ref={input} type="file" accept=".jsonl,.json,.ndjson,.txt" hidden onChange={(e) => onFile(e.target.files?.[0])} />
+            <input ref={input} type="file" aria-label="OpenLineage log file" accept=".jsonl,.json,.ndjson,.txt" hidden onChange={(e) => onFile(e.target.files?.[0])} />
           </div>
           <div className="row">
             <button className="btn" onClick={ours}>Survey Tributary's own run</button>
@@ -496,7 +529,7 @@ export function MethodSection({ d }: { d: All }) {
       <h2>Every number here can be checked.</h2>
       <div className="cols even">
         <div style={{ display: "grid", gap: 14 }}>
-          <p><strong>Truth is measured, not declared.</strong> The truth manifest comes from the Estate's own code and is then verified by perturbation: change a source column, re-run what depends on it, and a downstream column counts only if its output moves. That is how the {d.lineage.truth_indirect.length} indirect flows were found.</p>
+          <p><strong>Truth is measured, not declared.</strong> The truth manifest comes from the Estate's own code and is then verified by perturbation: change a source column, re-run what depends on it, and a downstream column counts only if its output moves. The first full sweep is how the group-by flows among the {d.lineage.truth_indirect.length} indirect ones were discovered; the spec had missed them (ADR-019).</p>
           <p><strong>Agents can't peek.</strong> Models under test run in their own processes under a read-only database role, with a guard that refuses any path under <code>truth/</code>. A test tries to read it and has to fail.</p>
           <p><strong>Preregistered, negatives included.</strong> Hypotheses, metrics and stopping rules are committed before a run; amendments are appended, never edited. OpenLineage's {fx(d.results.e1?.overall.column.f1, 3)} column F1 is reported as measured.</p>
           <p><strong>Free to reproduce.</strong> Postgres, Airflow, dbt, Iceberg and the MCP server run on one laptop; models run on Groq's free tier; this site is static files.</p>

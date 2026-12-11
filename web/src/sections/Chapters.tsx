@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { All, Edge } from "../data";
 import { fx, pct } from "../data";
-import { reach } from "../graph";
+import { e5Drops, reach } from "../graph";
 import { counts, type Source } from "../three/model";
 import { bus, Pills, R, useScene } from "../components/ui";
 
@@ -158,7 +158,7 @@ export function RegistrationChapter({ d }: { d: All }) {
         <p>
           Switch what fills the fibres. <strong>OpenLineage</strong> is what Airflow emits out of the box.{" "}
           <strong>Parsed SQL</strong> is Tributary's own parser reading dbt and task SQL. Dotted fibres are filters and
-          group-bys: columns that never reach the output but decide every row.
+          group-bys: columns that never reach the output but decide which rows exist or are combined.
         </p>
         <div className="row"><Pills label="Capture source" value={src} options={SOURCES} onChange={setSrc} /></div>
         <label className="toggle"><input type="checkbox" checked={lens} onChange={(e) => setLens(e.target.checked)} />Look through the catalog's lens</label>
@@ -269,7 +269,7 @@ export function XRayChapter({ d }: { d: All }) {
                 const t = tSrc.some((e) => e.src === s), p = pSrc.some((e) => e.src === s);
                 return <div key={s} style={{ color: t && p ? "var(--cobalt)" : t ? "var(--ink-3)" : "var(--false)" }}>{t && p ? "●" : t ? "○" : "×"} {s}</div>;
               })}
-              {indirect.length > 0 && !col && <div style={{ marginTop: 10, color: "var(--ink-2)" }}>Shapes every row:</div>}
+              {indirect.length > 0 && !col && <div style={{ marginTop: 10, color: "var(--ink-2)" }}>Decides which rows:</div>}
               {!col && indirect.map((e) => (
                 <div key={e.src + e.type} style={{ color: pInd.has(e.src) ? "var(--cobalt)" : "var(--ink-3)" }}>{pInd.has(e.src) ? "●" : "○"} {e.type} · {last(e.src)}</div>
               ))}
@@ -290,13 +290,14 @@ export function BlastChapter({ d }: { d: All }) {
   const [pii, setPii] = useState(d.lineage.pii[0]?.column ?? "");
   useEffect(() => bus.on("pii-col", (c) => setPii(c as string)), []);
   const [arm, setArm] = useState<Arm>("extracted-ol");
-  const injected = useMemo(() => (e5?.fault.injected ?? []).map((x) => String((x as { target: string }).target)).filter((t) => t.includes("->")), [e5]);
+  const faults = useMemo(() => e5Drops(d), [d]);
+  const injected = useMemo(() => faults.all.filter((t) => faults.parsed.has(t)), [faults]);
   const [dropN, setDropN] = useState(injected.length);
   const carries = useMemo(() => new Set(d.lineage.carries ?? []), [d]);
   const armEdges = useMemo(() => {
     const base = (d.lineage.captured[arm === "faulty" ? "parsed-sql" : arm] ?? []).filter((e) => e.kind === "lineage_column" && carries.has(e.type ?? ""));
     if (arm !== "faulty") return base;
-    const drop = new Set(injected.slice(0, dropN).map((t) => t.replace("->", ">")));
+    const drop = new Set(injected.slice(0, dropN));
     return base.filter((e) => !drop.has(`${e.src}>${e.dst}`));
   }, [d, arm, dropN, injected, carries]);
   const all = d.lineage.pii.flatMap((p) => p.propagates_to.map((t) => [p.column, t] as const));
@@ -326,7 +327,7 @@ export function BlastChapter({ d }: { d: All }) {
         <div className="row"><Pills label="Lineage the governance layer uses" value={arm} options={ARMS} onChange={setArm} /></div>
         {arm === "faulty" && (
           <div style={{ marginBottom: 12 }}>
-            <label className="label" htmlFor="drop">{dropN} of {injected.length} edges removed: E5's exact faults, seed {e5?.fault.seed}</label>
+            <label className="label" htmlFor="drop">{dropN} of {injected.length} edges removed: E5's exact faults on Parsed SQL, seed {e5?.fault.seed}</label>
             <input id="drop" type="range" min={0} max={injected.length} value={dropN} onChange={(e) => setDropN(+e.target.value)} />
           </div>
         )}

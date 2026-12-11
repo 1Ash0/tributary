@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { All } from "../data";
-import { EstateScene } from "../three/scene";
+import type { EstateScene } from "../three/scene";
 import { bus, SceneCtx } from "./ui";
 
 /** Fixed full-screen WebGL stage behind the page, with its HUD layer. Children get the scene through context. */
@@ -11,20 +11,24 @@ export function Stage({ d, children }: { d: All; children: ReactNode }) {
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     if (!canvas.current || !hud.current) return;
-    let s: EstateScene;
-    try {
-      s = new EstateScene(canvas.current, hud.current, d, {
-        pick: (id) => bus.emit("pick", id),
-        replay: (p, task) => bus.emit("replay", p, task),
-      });
-    } catch (err) {
-      console.error(err);
-      setFailed(true);
-      return;
-    }
-    if (import.meta.env.DEV) (window as unknown as { __scene: EstateScene }).__scene = s;
-    setScene(s);
-    return () => s.dispose();
+    // three.js loads as its own chunk, so the words on the page paint before the 3D arrives
+    let s: EstateScene | null = null, gone = false;
+    import("../three/scene").then(({ EstateScene }) => {
+      if (gone || !canvas.current || !hud.current) return;
+      try {
+        s = new EstateScene(canvas.current, hud.current, d, {
+          pick: (id) => bus.emit("pick", id),
+          replay: (p, task) => bus.emit("replay", p, task),
+        });
+      } catch (err) {
+        console.error(err);
+        setFailed(true);
+        return;
+      }
+      if (import.meta.env.DEV) (window as unknown as { __scene: EstateScene }).__scene = s;
+      setScene(s);
+    }, (err) => { console.error(err); setFailed(true); });
+    return () => { gone = true; s?.dispose(); };
   }, [d]);
   return (
     <SceneCtx.Provider value={scene}>

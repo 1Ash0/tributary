@@ -771,10 +771,21 @@ export class EstateScene {
     const w = innerWidth, h = innerHeight;
     const v = new THREE.Vector3();
     const lensShown = this.lensOn > 0.6 && (this.chapter === "cover" || this.chapter === "registration") && w >= 720;
-    this.lensTag.style.opacity = lensShown ? "1" : "0";
+    if (!lensShown) this.lensTag.style.opacity = "0";
     if (lensShown) {
       v.set(this.lensPos.x + 3.4, 4.6, this.lensPos.z).project(this.camera);
-      this.lensTag.style.transform = `translate(${((v.x + 1) / 2) * w + 14}px, ${((1 - v.y) / 2) * h}px)`;
+      const ty = ((1 - v.y) / 2) * h;
+      const tx = Math.min(((v.x + 1) / 2) * w + 14, w - (this.lensTag.offsetWidth || 220) - 16);
+      this.lensTag.style.transform = `translate(${tx}px, ${ty}px)`;
+      if (this.lensTick % 6 === 0) {
+        // hide rather than sit under the page's own cards and figures
+        const tw = this.lensTag.offsetWidth || 220, th = this.lensTag.offsetHeight || 56;
+        const hit = [...document.querySelectorAll<HTMLElement>(".cover .figs .fig, .chapter .stick, .nav")].some((el) => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && tx < r.right + 8 && tx + tw > r.left - 8 && ty - th / 2 < r.bottom + 8 && ty + th / 2 > r.top - 8;
+        });
+        this.lensTag.style.opacity = hit ? "0" : "1";
+      }
       if (this.lensTick++ % 6 === 0) {
         const [n, k] = this.lensCount();
         const name = this.source === "extracted-ol" ? "OpenLineage" : this.source === "parsed-sql" ? "Parsed SQL" : "no catalog";

@@ -2,11 +2,11 @@
    one hot colour for personal data. The 3D stage is the picture; text sits on it in clean white cards. */
 
 @import "@fontsource-variable/funnel-display";
-@import "@fontsource/host-grotesk/400.css";
-@import "@fontsource/host-grotesk/500.css";
-@import "@fontsource/host-grotesk/600.css";
-@import "@fontsource/geist-mono/400.css";
-@import "@fontsource/geist-mono/500.css";
+@import "@fontsource/host-grotesk/latin-400.css";
+@import "@fontsource/host-grotesk/latin-500.css";
+@import "@fontsource/host-grotesk/latin-600.css";
+@import "@fontsource/geist-mono/latin-400.css";
+@import "@fontsource/geist-mono/latin-500.css";
 
 :root {
   --bg: var(--track);
@@ -132,7 +132,7 @@ code, .id { font: 400 0.84em/1.4 var(--mono); letter-spacing: -0.01em; overflow-
   padding: 6px; border-radius: 999px; background: var(--frost); backdrop-filter: blur(14px); box-shadow: var(--shadow);
   max-width: calc(100vw - 24px);
 }
-.brand { display: flex; align-items: center; gap: 9px; padding: 0 12px 0 8px; font: 600 17px/1 var(--display); letter-spacing: -0.02em; text-decoration: none; white-space: nowrap; }
+.brand { flex: none; display: flex; align-items: center; gap: 9px; padding: 0 12px 0 8px; font: 600 17px/1 var(--display); letter-spacing: -0.02em; text-decoration: none; white-space: nowrap; }
 .brand i { width: 22px; height: 22px; border-radius: 50%; flex: none; background: radial-gradient(circle at 35% 30%, #fff 0 12%, #8f9cff 30%, var(--cobalt) 62%, #0d1680 100%); box-shadow: inset 0 -2px 4px rgba(0, 0, 0, 0.25); }
 .nav li { flex: none; }
 .nav ol { flex: 1 1 auto; min-width: 0; display: flex; gap: 2px; list-style: none; margin: 0; padding: 0; overflow-x: auto; scrollbar-width: none; }
@@ -322,7 +322,7 @@ kbd { font: 500 11px/1 var(--mono); padding: 3px 5px; border-radius: 6px; backgr
 :root[data-theme="dark"] .moon { background: var(--ink); box-shadow: 0 0 0 3px rgba(241, 239, 233, 0.15); }
 .progress-line { position: absolute; left: 22px; right: 22px; bottom: -1px; height: 2px; border-radius: 2px; background: var(--cobalt); transform-origin: left; transform: scaleX(0); pointer-events: none; }
 
-.next { position: fixed; left: 50%; translate: -50% 0; bottom: 16px; z-index: 25; display: flex; gap: 10px; align-items: center; padding: 9px 10px 9px 16px; border: 0; border-radius: 99px; background: var(--frost); backdrop-filter: blur(14px); color: var(--ink); box-shadow: var(--shadow); cursor: pointer; white-space: nowrap; max-width: calc(100vw - 24px); transition: translate 0.2s; }
+.next { position: fixed; left: 50%; translate: -50% 0; bottom: 16px; z-index: 25; display: flex; gap: 10px; align-items: center; padding: 9px 10px 9px 16px; border: 0; border-radius: 99px; background: var(--frost); backdrop-filter: blur(14px); color: var(--ink); box-shadow: var(--shadow); cursor: pointer; white-space: nowrap; max-width: calc(100vw - 24px); transition: translate 0.2s, opacity 0.2s; }
 .next .small { font-size: 12.5px; }
 .next b { font: 500 14px/1.2 var(--sans); overflow: hidden; text-overflow: ellipsis; }
 .next .arr { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--ink); color: var(--on-ink); font-size: 13px; flex: none; }
@@ -471,3 +471,5 @@ ol.harness span { font-size: 13.5px; color: var(--ink-2); line-height: 1.4; }
 
 @keyframes slide-up { from { translate: 0 30px; opacity: 0; } }
 @media (max-width: 1180px) { .nav .gh { display: none; } .nav .search .lbl { display: none; } }
+@media (max-width: 980px) { .brand span { display: none; } .brand { padding-right: 4px; } }
+.sheet-near .next { opacity: 0; pointer-events: none; translate: -50% 12px; }
