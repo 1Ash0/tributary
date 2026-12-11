@@ -63,7 +63,7 @@ export interface Results extends Meta {
   e5?: { arms: Record<string, E5Arm>; fault: { recipe: string; n: number; seed: number; injected: unknown[] }; part?: string; receipt: Receipt };
   e3: E3Run[];
   audit?: { gates: Record<string, { status: string; name: string | null }>; receipt: Receipt };
-  experiments: { id: string; title: string; prereg: string; answers: number | null; graded: boolean }[];
+  experiments: { id: string; title: string; prereg: string; answers: number | null; graded: boolean; arms?: { name: string; done: number; planned: number | null }[] }[];
 }
 export interface RawEvent { eventType: string; eventTime: string; producer: string; job: string; run: string; facets: string[]; inputs: unknown[]; outputs: unknown[] }
 

@@ -61,7 +61,7 @@ Each component lists: purpose, build, interfaces, required gates (see LEARNING.m
 - Done when: E1–E7 run from preregistration files and produce result bundles.
 
 ### C10 Playground — gate G31
-- Static site (Vite + React + three.js, ADR-027/028/029; light and dark themes, table inspector with impact analysis, ⌘K search, scoreboard) built from the metadata snapshot `tools/export_web.py` writes to `web/public/data/`. A 3D "Glass Estate" (tables as slabs, true column flows as glass fibres, captured flows lit) carries the run replay, capture-source lens, SQL x-ray and PII blast radius with E5's fault dial; a paper sheet below holds the fact stack with time scrub, calibration, experiment status, bring-your-own OpenLineage survey (parsed in a web worker, nothing uploaded), method and receipts.
+- Static site (Vite + React + three.js, ADR-027/028/029; light and dark themes, table inspector with impact analysis, ⌘K search, scoreboard, a live readout on the catalog lens, a scrubbable run timeline, per-arm progress for running experiments, a share card that doubles as the no-WebGL poster) built from the metadata snapshot `tools/export_web.py` writes to `web/public/data/`. A 3D "Glass Estate" (tables as slabs, true column flows as glass fibres, captured flows lit) carries the run replay, capture-source lens, SQL x-ray and PII blast radius with E5's fault dial; a paper sheet below holds the fact stack with time scrub, calibration, experiment status, bring-your-own OpenLineage survey (parsed in a web worker, nothing uploaded), method and receipts.
 - Deployed on GitHub Pages by `.github/workflows/pages.yml`; `make web` exports and builds locally.
 
 ## 3. Canonical model (Iceberg tables)

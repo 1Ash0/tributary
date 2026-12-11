@@ -44,12 +44,59 @@ export function Cover({ d }: { d: All }) {
   );
 }
 
+/** The last run as lanes of task bars on square-root time (the human approval wait would otherwise hide everything). */
+function Timeline({ d }: { d: All }) {
+  const scene = useScene();
+  const head = useRef<SVGGElement>(null);
+  const svg = useRef<SVGSVGElement>(null);
+  const [p, setP] = useState(0);
+  const lanes = useMemo(() => {
+    const spans = d.estate.run.spans.filter((s) => s.start && s.end);
+    const t0 = Math.min(...spans.map((s) => Date.parse(s.start!)));
+    const span = Math.max(1, Math.max(...spans.map((s) => Date.parse(s.end!))) - t0);
+    const TOTAL = 11, END = TOTAL + 0.8; // matches the scene's replay clock
+    const at = (ms: number) => (Math.sqrt(Math.max(0, ms - t0) / span) * TOTAL) / END;
+    const m = new Map<string, { a: number; b: number; task: string }[]>();
+    for (const s of spans) {
+      const dag = s.task.split(".")[0];
+      const a = at(Date.parse(s.start!));
+      m.set(dag, [...(m.get(dag) ?? []), { a, b: Math.max(at(Date.parse(s.end!)), a + 0.012), task: s.task }]);
+    }
+    return [...m.entries()].sort((x, y) => Math.min(...x[1].map((z) => z.a)) - Math.min(...y[1].map((z) => z.a)));
+  }, [d]);
+  useEffect(() => bus.on("replay", (v) => setP(v as number)), []);
+  const W = 400, LH = 13, H = lanes.length * LH + 6;
+  const scrub = (e: React.PointerEvent) => {
+    if (!svg.current || (e.type === "pointermove" && e.buttons !== 1)) return;
+    const r = svg.current.getBoundingClientRect();
+    scene?.scrub((e.clientX - r.left) / r.width);
+  };
+  return (
+    <div className="timeline">
+      <svg ref={svg} viewBox={`0 0 ${W} ${H}`} width="100%" role="slider" aria-label="Run timeline" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(p * 100)} tabIndex={0}
+        onPointerDown={(e) => { (e.target as Element).setPointerCapture?.(e.pointerId); scrub(e); }} onPointerMove={scrub}
+        onKeyDown={(e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") scene?.scrub(p + (e.key === "ArrowRight" ? 0.04 : -0.04)); }}>
+        {lanes.map(([dag, bars], i) => (
+          <g key={dag} transform={`translate(0 ${i * LH + 3})`}>
+            <title>{dag}</title>
+            <rect x={0} y={4} width={W} height={1} fill="var(--line)" />
+            {bars.map((b) => (
+              <rect key={b.task + b.a} x={b.a * W} y={0} width={Math.max(3, (b.b - b.a) * W)} height={9} rx={4.5}
+                fill={p >= b.a ? (p <= b.b ? "var(--cobalt)" : "var(--ink)") : "var(--track-2)"}><title>{b.task}</title></rect>
+            ))}
+          </g>
+        ))}
+        <g ref={head} transform={`translate(${p * W} 0)`}><rect x={-1} y={0} width={2} height={H} rx={1} fill="var(--orange)" /></g>
+      </svg>
+      <div className="tl-legend"><span>{lanes.length} DAGs · start</span><span>drag to scrub · square-root time</span><span>end</span></div>
+    </div>
+  );
+}
+
 export function EstateChapter({ d }: { d: All }) {
   const scene = useScene();
-  const bar = useRef<HTMLElement>(null);
   const now = useRef<HTMLDivElement>(null);
   useEffect(() => bus.on("replay", (p, task) => {
-    if (bar.current) bar.current.style.width = `${(p as number) * 100}%`;
     if (now.current) now.current.textContent = (task as string | null) ?? ((p as number) >= 1 ? "Run complete" : "");
   }), []);
   const rows = (s: string) => d.estate.datasets.filter((x) => x.schema === s).reduce((a, x) => a + (d.estate.row_counts[x.name] ?? 0), 0);
@@ -70,11 +117,11 @@ export function EstateChapter({ d }: { d: All }) {
           <div><b>{d.estate.datasets.reduce((a, x) => a + x.columns.length, 0)}</b><span>columns tracked</span></div>
           <div><b>{d.lineage.truth.length + d.lineage.truth_indirect.length}</b><span>true flows between them</span></div>
         </div>
-        <p className="small" style={{ marginBottom: 0 }}>
-          Replaying the last full run ({mins} min, {d.estate.run.spans.length} tasks) from its own OpenLineage timestamps.
+        <p className="small" style={{ marginBottom: 8 }}>
+          The last full run ({mins} min, {d.estate.run.spans.length} tasks), replayed from its own OpenLineage timestamps.
           Each fibre fills as the task that writes it runs.
         </p>
-        <div className="progress"><i ref={bar} /></div>
+        <Timeline d={d} />
         <div className="now" ref={now} />
         <div className="row" style={{ marginBottom: 0 }}>
           <button className="btn" onClick={() => scene?.replay()}>Replay the run</button>

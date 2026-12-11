@@ -70,6 +70,7 @@ export class EstateScene {
   private rings: THREE.InstancedMesh;
   private ringInfo: { q: string; guarded: boolean }[] = [];
   private replayT = -1;
+  private replayHold = false;
   private replayPlan: { start: number[]; dur: number[]; spans: { t0: number; t1: number; task: string }[]; total: number } | null = null;
   private labels: { el: HTMLElement; at: THREE.Vector3; show: (c: Chapter) => boolean }[] = [];
   private hoverLabel: HTMLElement;
@@ -82,6 +83,9 @@ export class EstateScene {
   private overCanvas = false;
   private paused = false;
   private inspect: string | null = null;
+  private mid!: Float32Array; // fibre midpoints (x, z) for the lens readout
+  private lensTag!: HTMLElement;
+  private lensTick = 0;
   private hemi!: THREE.HemisphereLight;
   private floorMat!: THREE.ShadowMaterial;
   private mats = new Map<string, THREE.MeshPhysicalMaterial>();
@@ -167,6 +171,10 @@ export class EstateScene {
     this.rings.count = 0;
     this.scene.add(this.rings);
 
+    this.lensTag = document.createElement("div");
+    this.lensTag.className = "hud-tag lens";
+    this.lensTag.innerHTML = "<span class=\"lt\">Inside the lens</span><b></b><span class=\"lb\"></span>";
+    overlay.appendChild(this.lensTag);
     this.hoverLabel = document.createElement("div");
     this.hoverLabel.className = "hud-tag hover";
     overlay.appendChild(this.hoverLabel);
@@ -240,6 +248,7 @@ export class EstateScene {
   private buildFibres(): [THREE.BufferGeometry, THREE.BufferGeometry] {
     const sheaths: THREE.BufferGeometry[] = [];
     const cores: THREE.BufferGeometry[] = [];
+    this.mid = new Float32Array(this.model.fibres.length * 2);
     for (const f of this.model.fibres) {
       const a = this.model.port(f.src, "out")!, b = this.model.port(f.dst, "in")!;
       const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b);
@@ -249,6 +258,9 @@ export class EstateScene {
       const reach = Math.max(1.2, Math.abs(dx) * 0.38);
       const curve = new THREE.CubicBezierCurve3(A, new THREE.Vector3(A.x + reach * 0.5, A.y + lift, A.z), new THREE.Vector3(B.x - reach * 0.5, B.y + lift, B.z), B);
       const seg = Math.max(24, Math.round(span * 4));
+      const mp = curve.getPoint(0.5);
+      this.mid[f.i * 2] = mp.x;
+      this.mid[f.i * 2 + 1] = mp.z;
       for (const [list, radius, radial] of [[sheaths, 0.085, 10], [cores, 0.04, 8]] as const) {
         const g = new THREE.TubeGeometry(curve, seg, radius, radial, false);
         const nv = g.attributes.position.count;
@@ -435,6 +447,15 @@ export class EstateScene {
     }
     this.replayPlan = { start, dur, spans: plan, total: TOTAL + 0.8 };
     this.replayT = this.motion ? 0 : this.replayPlan.total;
+    this.replayHold = false;
+  }
+
+  /** Hold the replay at a point of the run (0..1), as a scrubber does. */
+  scrub(p: number) {
+    if (!this.replayPlan) this.replay();
+    if (!this.replayPlan) return;
+    this.replayT = Math.max(0, Math.min(1, p)) * this.replayPlan.total;
+    this.replayHold = true;
   }
 
   private dsOf(q: string) {
@@ -580,7 +601,7 @@ export class EstateScene {
     // replay drives the core fill directly
     if (this.replayT >= 0 && this.replayPlan) {
       const p = this.replayPlan;
-      if (this.replayT < p.total) this.replayT += dt;
+      if (this.replayT < p.total && !this.replayHold) this.replayT += dt;
       for (let i = 0; i < n; i++) this.cur[i * 4 + 1] = Math.min(1, Math.max(0, (this.replayT - p.start[i]) / p.dur[i]));
       const active = p.spans.filter((s) => this.replayT >= s.t0 && this.replayT <= s.t1).pop();
       this.events.replay?.(Math.min(1, this.replayT / p.total), active?.task ?? null);
@@ -660,9 +681,36 @@ export class EstateScene {
     if (this.rings.instanceColor) this.rings.instanceColor.needsUpdate = true;
   }
 
+  /** What the lens covers: true direct flows whose midpoint is under it, and how many the current source recorded. */
+  private lensCount() {
+    const r = 3.4 * this.lensOn;
+    let n = 0, k = 0;
+    for (const f of this.model.fibres) {
+      if (!f.truth || f.indirect) continue;
+      const dx = this.mid[f.i * 2] - this.lensPos.x, dz = this.mid[f.i * 2 + 1] - this.lensPos.z;
+      if (dx * dx + dz * dz > r * r) continue;
+      n++;
+      if (captured(f, this.source)) k++;
+    }
+    return [n, k];
+  }
+
   private placeLabels() {
     const w = innerWidth, h = innerHeight;
     const v = new THREE.Vector3();
+    const lensShown = this.lensOn > 0.6 && (this.chapter === "cover" || this.chapter === "registration") && w >= 720;
+    this.lensTag.style.opacity = lensShown ? "1" : "0";
+    if (lensShown) {
+      v.set(this.lensPos.x + 3.4, 4.6, this.lensPos.z).project(this.camera);
+      this.lensTag.style.transform = `translate(${((v.x + 1) / 2) * w + 14}px, ${((1 - v.y) / 2) * h}px)`;
+      if (this.lensTick++ % 6 === 0) {
+        const [n, k] = this.lensCount();
+        const name = this.source === "extracted-ol" ? "OpenLineage" : this.source === "parsed-sql" ? "Parsed SQL" : "no catalog";
+        this.lensTag.querySelector("b")!.textContent = n ? `${k} of ${n} flows known` : "no column flows here";
+        this.lensTag.querySelector(".lb")!.textContent = n ? `to ${name} · ${n - k} invisible` : "move it over the fibres";
+        this.lensTag.classList.toggle("blind", n > 0 && k === 0);
+      }
+    }
     for (const l of this.labels) {
       const show = l.show(this.chapter);
       v.copy(l.at).project(this.camera);

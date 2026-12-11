@@ -120,3 +120,19 @@ def test_row_counts_fall_back_to_the_latest_full_audit(tmp_path: Path) -> None:
     (audit / "20260103T000000+0000_ccccccc_partial.json").write_text(json.dumps({"gates": []}))
     assert export_web.audit_row_counts(tmp_path) == {"raw.orders": 7}
     assert export_web.audit_row_counts(tmp_path / "missing") == {}
+
+
+def test_arm_progress_counts_answers_per_arm_against_the_plan(tmp_path: Path) -> None:
+    bundle = tmp_path / "E2_x"
+    bundle.mkdir()
+    cfg = {"config": {"repeats": 2, "arms": [{"name": "true_llm"}, {"name": "captured_llm"}]}}
+    (bundle / "started.json").write_text(json.dumps(cfg))
+    (bundle / "answers_true_llm_r0.jsonl").write_text("{}\n{}\n{}\n")
+    (bundle / "answers_true_llm_r1.jsonl").write_text("{}\n")
+    bank = tmp_path / "bank.jsonl"
+    bank.write_text("{}\n{}\n\n{}\n")
+    assert export_web.arm_progress(bundle, bank) == [
+        {"name": "true_llm", "done": 4, "planned": 6},
+        {"name": "captured_llm", "done": 0, "planned": 6},
+    ]
+    assert export_web.arm_progress(tmp_path / "missing", bank) == []

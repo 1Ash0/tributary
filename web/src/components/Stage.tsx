@@ -32,7 +32,12 @@ export function Stage({ d, children }: { d: All; children: ReactNode }) {
         <canvas ref={canvas} />
       </div>
       <div className="hud" ref={hud} aria-hidden />
-      {failed && <div className="nogl">This browser could not start WebGL, so the 3D Estate is off. Every number and control below still works.</div>}
+      {failed && (
+        <div className="nogl poster">
+          <img src="./og.jpg" alt="The Estate in 3D: tables as glossy slabs, column flows as glass fibres, the few the catalog recorded lit in cobalt." />
+          <p>This browser could not start WebGL, so this is a still of the 3D Estate. Every number, search and inspector below still works.</p>
+        </div>
+      )}
       {children}
     </SceneCtx.Provider>
   );

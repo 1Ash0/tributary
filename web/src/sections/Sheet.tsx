@@ -324,12 +324,13 @@ export function AgentsSection({ d }: { d: All }) {
 export function InterrogationSection({ d }: { d: All }) {
   const e2 = d.results.experiments.find((e) => e.id === "E2");
   const e7 = d.results.experiments.find((e) => e.id === "E7");
-  const arms = [
-    ["Truth as context", "the ceiling: what a perfect catalog is worth"],
-    ["Captured context", "what agents get today"],
-    ["No context", "the floor: the model and SQL alone"],
-    ["Deterministic baseline", "no model; reads captured lineage literally"],
-  ];
+  const ARM: Record<string, [string, string]> = {
+    true_llm: ["Truth as context", "the ceiling: what a perfect catalog is worth"],
+    captured_llm: ["Captured context", "what agents get today"],
+    no_context_llm: ["No context", "the floor: the model and SQL alone"],
+    captured_baseline: ["Deterministic baseline", "no model; reads captured lineage literally"],
+  };
+  const arms = e2?.arms?.length ? e2.arms : Object.keys(ARM).map((name) => ({ name, done: 0, planned: null }));
   return (
     <section id="interrogation" className="sec" aria-label="The headline experiment">
       <h2>The headline question is still running.</h2>
@@ -339,12 +340,19 @@ export function InterrogationSection({ d }: { d: All }) {
         preregistered and running on free-tier rate limits, so this shows how far it has got and nothing more.
       </p>
       <div className="arms">
-        {arms.map(([t, n]) => (
-          <div className="arm" key={t}>
-            <b>{t}</b><span>{n}</span>
-            <div className="pending">accuracy not graded yet</div>
-          </div>
-        ))}
+        {arms.map((a) => {
+          const [t, n] = ARM[a.name] ?? [a.name, ""];
+          const f = a.planned ? a.done / a.planned : 0;
+          return (
+            <div className="arm" key={a.name}>
+              <div className="ring" style={{ ["--p" as string]: `${f * 360}deg` }} role="img" aria-label={`${a.done} of ${a.planned ?? "?"} answers`}>
+                <span>{a.planned ? `${Math.round(f * 100)}%` : "—"}</span>
+              </div>
+              <b>{t}</b><span>{n}</span>
+              <span className="small">{a.done}{a.planned ? ` of ${a.planned}` : ""} answers · accuracy hidden until graded</span>
+            </div>
+          );
+        })}
       </div>
       <div className="cols even" style={{ marginTop: 22 }}>
         <div className="panel">

@@ -383,8 +383,27 @@ def experiments_status(src: Path) -> list[dict[str, Any]]:
         bundle = _latest(list((src / "results" / "bundles").glob(f"{exp}_*")))
         answered = sum(sum(1 for _ in f.open(encoding="utf-8")) for f in bundle.glob("answers_*.jsonl")) if bundle else None
         graded = bool(bundle and (bundle / "summary.json").exists())
-        rows.append({"id": exp, "title": title, "prereg": st, "answers": answered, "graded": graded})
+        row: dict[str, Any] = {"id": exp, "title": title, "prereg": st, "answers": answered, "graded": graded}
+        if bundle and not graded:
+            row["arms"] = arm_progress(bundle, src / "truth" / "questions" / "bank.jsonl")
+        rows.append(row)
     return rows
+
+
+def arm_progress(bundle: Path, bank: Path) -> list[dict[str, Any]]:
+    """Answers recorded per arm against the plan (questions x repeats). Counts only, never accuracy."""
+    try:
+        cfg = _json(bundle / "started.json")["config"]
+    except (OSError, KeyError, ValueError):
+        return []
+    questions = sum(1 for line in bank.open(encoding="utf-8") if line.strip()) if bank.exists() else None
+    repeats = int(cfg.get("repeats", 1))
+    out = []
+    for arm in cfg.get("arms", []):
+        name = str(arm.get("name"))
+        done = sum(sum(1 for _ in f.open(encoding="utf-8")) for f in bundle.glob(f"answers_{name}_r*.jsonl"))
+        out.append({"name": name, "done": done, "planned": questions * repeats if questions else None})
+    return out
 
 
 # ------------------------------------------------------------------------------------------------- main
