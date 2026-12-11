@@ -94,10 +94,16 @@ def run_arm(arm: dict[str, Any], prompts: Path, work: Path, seed: int, repeat: i
 
 
 def grade_file(answers: Path, questions: dict[str, qb.Question], manifest: dict[str, Any]) -> list[dict[str, Any]]:
-    out = []
+    """One grade per question in the bank. A question the agent never answered is graded as a wrong answer with
+    an error, so an arm that crashes on hard questions is not scored on the easy ones only."""
+    replies = {}
     for line in answers.read_text(encoding="utf-8").splitlines():
-        a = json.loads(line)
-        q = questions[a["id"]]
+        if line.strip():
+            a = json.loads(line)
+            replies[a["id"]] = a
+    out = []
+    for q in questions.values():
+        a = replies.get(q.id, {"reply": "", "error": "no answer recorded"})
         out.append({"id": q.id, "category": q.category, **qb.grade(q, a["reply"], manifest), "error": a.get("error")})
     return out
 
@@ -142,7 +148,10 @@ def main(argv: list[str] | None = None) -> int:
             )
             grades += g
         arms[arm["name"]] = summarise(grades)
-        per_q[arm["name"]] = {g["id"]: float(g["correct"]) for g in grades}
+        by_id: dict[str, list[float]] = {}
+        for row in grades:
+            by_id.setdefault(row["id"], []).append(float(row["correct"]))
+        per_q[arm["name"]] = {i: sum(v) / len(v) for i, v in by_id.items()}  # mean over repeats, not the last one
     comparisons = {f"{a}-{b}": paired_difference(per_q[a], per_q[b]) for a, b in cfg.get("compare", [])}
     bundle = {
         "experiment": cfg["experiment"],

@@ -51,3 +51,19 @@ def test_no_context_needs_llm(tmp_path: Path) -> None:
         ex.run_arm(
             {"name": "x", "agent": "baseline", "no_context": True, "lakehouse": "default"}, tmp_path / "p", tmp_path, 1, 0
         )
+
+
+def test_unanswered_questions_are_graded_wrong(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from harness.questions import bank as qb
+    from harness.runner.experiment import grade_file
+
+    monkeypatch.setattr(qb, "answer", lambda q, m: ["stg.orders.order_id"])
+
+    qs = {q.id: q for q in qb.load()[:3]}
+    first = next(iter(qs))
+    answers = tmp_path / "a.jsonl"
+    answers.write_text(json.dumps({"id": first, "reply": ""}) + "\n", encoding="utf-8")
+    grades = grade_file(answers, qs, {})
+    assert [g["id"] for g in grades] == list(qs)
+    assert all(not g["correct"] for g in grades)
+    assert sum(g["error"] == "no answer recorded" for g in grades) == 2
