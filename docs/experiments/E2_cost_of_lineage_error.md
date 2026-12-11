@@ -47,3 +47,6 @@ the bundle (audit_<arm>_r<repeat>); the lakehouse an agent reads no longer chang
 Also abandoned before any grading: E2_20261211T165705Z_c268efb. Its LLM arms paused within minutes on this
 machine's intermittent connection to Groq (4 LLM answers in two hours). The client now waits out connection drops
 for up to 15 minutes per request instead of giving up after a few seconds; no grading rule changed.
+Also abandoned before any grading: E2_20261211T173838Z_0d52673. Its LLM arms hung with no request reaching the
+provider for 40 minutes (a stuck network call that httpx's timeout does not cover). Each request now has a hard
+wall-clock limit (timeout + 30 s); a hung call is abandoned and retried. No grading rule changed.

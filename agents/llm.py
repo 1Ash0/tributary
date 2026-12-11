@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -102,7 +103,32 @@ class GroqProvider:
 
 RETRIES = 4
 RATE_WAIT_MAX_S = 900.0  # per-minute limits: keep waiting this long before giving up on one request
-NET_WAIT_MAX_S = 900.0  # total wait for connection drops in one attempt
+NET_WAIT_MAX_S = 900.0
+HARD_LIMIT_SLACK_S = (
+    30.0  # wall-clock limit per request = timeout_s + this  # total wait for connection drops in one attempt
+)
+
+
+def _http_post(p: GroqProvider, body: dict[str, Any]) -> httpx.Response:
+    """httpx.post under a hard wall-clock limit. httpx's own timeout does not cover the DNS lookup, which can
+    hang indefinitely on a flaky network; a stuck call is abandoned (daemon thread) and raised as a timeout."""
+    box: dict[str, Any] = {}
+
+    def go() -> None:
+        try:
+            box["r"] = httpx.post(GROQ_URL, json=body, timeout=p.timeout_s, headers={"Authorization": f"Bearer {p.api_key}"})
+        except BaseException as exc:  # handed to the caller's thread
+            box["e"] = exc
+
+    t = threading.Thread(target=go, daemon=True)
+    t.start()
+    t.join(p.timeout_s + HARD_LIMIT_SLACK_S)
+    if t.is_alive():
+        raise httpx.ConnectTimeout(f"no response within {p.timeout_s + HARD_LIMIT_SLACK_S:.0f}s (hung request abandoned)")
+    if "e" in box:
+        raise box["e"]
+    r: httpx.Response = box["r"]
+    return r
 
 
 def _retry_wait(r: httpx.Response | None, attempt: int) -> float:
@@ -125,7 +151,7 @@ def _post(p: GroqProvider, body: dict[str, Any], attempt: int) -> tuple[httpx.Re
     waited_net = 0.0
     while True:
         try:
-            r = httpx.post(GROQ_URL, json=body, timeout=p.timeout_s, headers={"Authorization": f"Bearer {p.api_key}"})
+            r = _http_post(p, body)
             break
         except httpx.TransportError as exc:
             if waited_net >= NET_WAIT_MAX_S:
@@ -148,7 +174,7 @@ def _post(p: GroqProvider, body: dict[str, Any], attempt: int) -> tuple[httpx.Re
             waited += pause
             p._last = time.monotonic()
             try:
-                r = httpx.post(GROQ_URL, json=body, timeout=p.timeout_s, headers={"Authorization": f"Bearer {p.api_key}"})
+                r = _http_post(p, body)
             except httpx.TransportError as exc:
                 return None, f"network: {type(exc).__name__}"
         if r.status_code == 429:

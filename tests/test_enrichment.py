@@ -142,3 +142,29 @@ def test_connection_drops_are_waited_out(monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setattr("agents.llm.time.sleep", lambda s: None)
     msg = llm.chat_tools(llm.GroqProvider(api_key="t", model="m"), [{"role": "user", "content": "q"}], [])
     assert msg["content"] == "{}" and calls["n"] == 4
+
+
+def test_a_hung_request_is_abandoned_and_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    import threading
+
+    import httpx
+
+    from agents import llm
+
+    req = httpx.Request("POST", llm.GROQ_URL)
+    calls = {"n": 0}
+    never = threading.Event()
+
+    def post(*a: object, **k: object) -> httpx.Response:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            never.wait(5)  # hangs past the hard limit, like a stuck DNS lookup
+        return httpx.Response(200, json={"id": "r", "choices": [{"message": {"content": "{}"}}]}, request=req)
+
+    monkeypatch.setattr(httpx, "post", post)
+    monkeypatch.setattr("agents.llm.time.sleep", lambda s: None)
+    monkeypatch.setattr(llm, "HARD_LIMIT_SLACK_S", 0.0)
+    p = llm.GroqProvider(api_key="t", model="m", timeout_s=0.2)
+    msg = llm.chat_tools(p, [{"role": "user", "content": "q"}], [])
+    never.set()
+    assert msg["content"] == "{}" and calls["n"] == 2
