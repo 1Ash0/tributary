@@ -13,8 +13,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -77,7 +79,7 @@ class ProviderPaused(RuntimeError):
     pass
 
 
-def run_arm(arm: dict[str, Any], prompts: Path, work: Path, seed: int, repeat: int) -> Path:
+def run_arm(arm: dict[str, Any], prompts: Path, work: Path, seed: int, repeat: int, key_name: str | None = None) -> Path:
     root, _ = arm_lakehouse(arm, work, seed)
     out = work / f"answers_{arm['name']}_r{repeat}.jsonl"
     cmd = [
@@ -105,7 +107,8 @@ def run_arm(arm: dict[str, Any], prompts: Path, work: Path, seed: int, repeat: i
         if arm["agent"] != "llm":
             raise ValueError("no_context applies to the llm agent only")
         cmd.append("--no-tools")
-    rc = subprocess.run(cmd, cwd=ROOT, check=False).returncode
+    env = os.environ | ({"GROQ_KEY_NAME": key_name} if key_name else {})
+    rc = subprocess.run(cmd, cwd=ROOT, check=False, env=env).returncode
     if rc == QUOTA_EXIT:
         raise ProviderPaused(f"{arm['name']} r{repeat}: provider unavailable (quota or outage)")
     if rc:
@@ -146,6 +149,9 @@ def summarise(grades: list[dict[str, Any]]) -> dict[str, Any]:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("config")
+    ap.add_argument(
+        "--keys", default="", help="comma-separated key names, one per LLM arm round-robin; arms run in parallel"
+    )
     ap.add_argument("--resume", type=Path, help="bundle directory of an interrupted run (same commit and config)")
     args = ap.parse_args(argv)
     cfg = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
@@ -168,23 +174,41 @@ def main(argv: list[str] | None = None) -> int:
         work = ROOT / "results" / "bundles" / f"{cfg['experiment']}_{stamp}_{git('rev-parse', '--short', 'HEAD')}"
         work.mkdir(parents=True)
         (work / "started.json").write_text(json.dumps(started | {"at": stamp}, indent=1), encoding="utf-8")
+    keys = [k for k in args.keys.split(",") if k]
+    llm_arms = [a for a in cfg["arms"] if a["agent"] == "llm"]
+    key_of = {a["name"]: (keys[i % len(keys)] if keys else None) for i, a in enumerate(llm_arms)}
+
+    def run_all_repeats(arm: dict[str, Any]) -> list[Path]:
+        return [
+            run_arm(arm, qb.PROMPTS, work, int(cfg["seed"]), rep, key_of.get(arm["name"]))
+            for rep in range(int(cfg.get("repeats", 1)))
+        ]
+
+    answers: dict[str, list[Path]] = {}
+    paused: list[str] = []
+    with ThreadPoolExecutor(max_workers=max(1, len(cfg["arms"]))) as pool:  # arms are independent processes
+        futures = {pool.submit(run_all_repeats, arm): arm["name"] for arm in cfg["arms"]}
+        for fut, name in futures.items():
+            try:
+                answers[name] = fut.result()
+            except ProviderPaused as exc:
+                paused.append(str(exc))
+    if paused:
+        print(f"{cfg['experiment']}: PAUSED: {'; '.join(paused)}. Nothing was graded. Resume later with:", file=sys.stderr)
+        keys_arg = f" --keys {args.keys}" if args.keys else ""
+        print(f"  python -m harness.runner.experiment {args.config}{keys_arg} --resume {work}", file=sys.stderr)
+        return 3
     arms: dict[str, Any] = {}
     per_q: dict[str, dict[str, float]] = {}
     for arm in cfg["arms"]:
         grades = []
-        for rep in range(int(cfg.get("repeats", 1))):
-            try:
-                answers = run_arm(arm, qb.PROMPTS, work, int(cfg["seed"]), rep)
-            except ProviderPaused as exc:
-                print(f"{cfg['experiment']}: PAUSED: {exc}. Nothing was graded. Resume later with:", file=sys.stderr)
-                print(f"  python -m harness.runner.experiment {args.config} --resume {work}", file=sys.stderr)
-                return 3
-            g = grade_file(answers, questions, manifest)
+        for rep, path in enumerate(answers[arm["name"]]):
+            g = grade_file(path, questions, manifest)
             (work / f"grades_{arm['name']}_r{rep}.jsonl").write_text(
                 "".join(json.dumps(x) + "\n" for x in g), encoding="utf-8"
             )
             grades += g
-        arms[arm["name"]] = summarise(grades)
+        arms[arm["name"]] = summarise(grades) | {"key_name": key_of.get(arm["name"])}
         by_id: dict[str, list[float]] = {}
         for row in grades:
             by_id.setdefault(row["id"], []).append(float(row["correct"]))
