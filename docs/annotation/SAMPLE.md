@@ -26,3 +26,10 @@ changed: every edge, type and filter matched. The 9 uncertain `SELECT *` edges s
 needs the upstream models' column lists. A blind pass 2 over 3 items (34 edges) agreed fully (F1 1.0, kappa
 1.0). Both passes are by the same model, so this is consistency, not independent agreement. `origin` stays
 `model-only` because no human has verified the labels; DQ12 keeps failing until one does.
+
+## Owner verification (2026-12-11)
+
+Asmit supplied `pass1_verified.jsonl` with all 84 labels set to `model-prelabelled` (model suggested, human
+verified, GUIDELINES.md §1). Two edges changed from uncertain to certain after reading the
+`get_latest_dense_rank` macro: `ts` is a filter (QUALIFY on DENSE_RANK ordered by ts) and `dt` a group_by
+(PARTITION BY dt). Pass 2 was left as written, so it stays blind. These labels are T1.
