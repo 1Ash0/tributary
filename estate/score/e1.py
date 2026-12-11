@@ -32,7 +32,7 @@ from typing import Any
 import yaml
 
 from estate.generator.manifest import build_manifest
-from tools.config import ROOT
+from tools.config import ROOT, git_state
 
 PREREG = ROOT / "docs" / "experiments" / "E1_lineage_accuracy.md"
 PG_NAMESPACE_PREFIX = "postgres://"
@@ -240,14 +240,13 @@ def main(argv: list[str] | None = None) -> int:
     by_tag: dict[str, list[str]] = defaultdict(list)
     for t, r in per_task.items():
         by_tag[r["coverage_tag"]].append(t)
-    commit = subprocess.run(
-        ["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=False
-    ).stdout.strip()
+    state = git_state(require=True)
     result = {
         "experiment": "E1",
         "source": "extracted-ol",
         "tier": manifest["tier"],
-        "commit": commit,
+        "commit": state["commit"],
+        "dirty": state["dirty"],
         "manifest_sha256": manifest["content_sha256"],
         "data_version": manifest["data_version"],
         "run_record": str(run_path.relative_to(ROOT)),
@@ -260,7 +259,7 @@ def main(argv: list[str] | None = None) -> int:
         "by_coverage_tag": {tag: aggregate(per_task, ts) for tag, ts in sorted(by_tag.items())},
         "per_task": {t: r | {"table": r["table"].metrics(), "column": r["column"].metrics()} for t, r in per_task.items()},
     }
-    out = ROOT / "results" / "e1" / f"{datetime.now(UTC):%Y%m%dT%H%M%S}_{commit[:7]}.json"
+    out = ROOT / "results" / "e1" / f"{datetime.now(UTC):%Y%m%dT%H%M%S}_{state['commit'][:7]}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(result, indent=1, default=str) + "\n", encoding="utf-8")
     print(f"wrote {out.relative_to(ROOT)}")

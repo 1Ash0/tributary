@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -27,3 +28,13 @@ def warehouse_dsn(cfg: Config) -> str:
     host = os.environ.get("ESTATE_PG_HOST", w["host"])
     port = os.environ.get("ESTATE_PG_PORT", w["port"])
     return f"host={host} port={port} dbname={w['dbname']} user={w['user']}"
+
+
+def git_state(*, require: bool = False) -> dict[str, Any]:
+    """Commit and dirty flag for result provenance (rule 3). `require` raises when no commit can be read."""
+    head = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, cwd=ROOT, check=False)
+    status = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True, cwd=ROOT, check=False)
+    commit = head.stdout.strip() or None
+    if require and (commit is None or status.returncode):
+        raise RuntimeError(f"cannot record the producing commit (rule 3): {(head.stderr or status.stderr).strip()}")
+    return {"commit": commit, "dirty": bool(status.stdout.strip())}

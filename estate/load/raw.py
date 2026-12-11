@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import csv
 import hashlib
-import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,6 +27,7 @@ import yaml
 from psycopg import sql
 
 from tools.config import ROOT, Config, load_config, path_of, warehouse_dsn
+from tools.config import git_state as config_git_state
 
 CHUNK = 1 << 20
 
@@ -109,8 +109,8 @@ def ensure_load_log(conn: psycopg.Connection[Any]) -> None:
 
 
 def git_commit() -> str | None:
-    r = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, cwd=ROOT, check=False)
-    return r.stdout.strip() or None
+    commit: str | None = config_git_state()["commit"]
+    return commit
 
 
 def load_all(cfg: Config) -> list[LoadResult]:

@@ -10,14 +10,13 @@ from __future__ import annotations
 
 import argparse
 import json
-import subprocess
 import sys
 from datetime import UTC, datetime
 
 from agents.enrichment import agents as ag
 from agents.llm import Provider, from_env
 from lakehouse.store import Lakehouse
-from tools.config import ROOT, load_config, warehouse_dsn
+from tools.config import ROOT, git_state, load_config, warehouse_dsn
 
 
 def provider(backend: str, model: str | None) -> Provider:
@@ -50,7 +49,7 @@ def main(argv: list[str] | None = None) -> int:
         sampled = ag.with_samples(warehouse_dsn(load_config()), cols)
         rows = (ag.run_pii if args.agent == "pii" else ag.run_descriptions)(p, sampled, ts)
     lh.append("observations", rows)
-    commit = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, cwd=ROOT).stdout.strip()
+    state = git_state(require=True)
     out = ROOT / "results" / "enrichment" / f"{ts:%Y%m%dT%H%M%SZ}_{args.agent}_{p.name}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(
@@ -59,7 +58,8 @@ def main(argv: list[str] | None = None) -> int:
                 "agent": args.agent,
                 "provider": p.name,
                 "model": p.model,
-                "commit": commit,
+                "commit": state["commit"],
+                "dirty": state["dirty"],
                 "recorded_at": ts.isoformat(),
                 "observations": len(rows),
             },

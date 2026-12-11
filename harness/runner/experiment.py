@@ -25,7 +25,7 @@ from estate.score.e1 import preregistration_problem
 from harness.faults.synthetic import copy_lakehouse, inject, write_log
 from harness.questions import bank as qb
 from harness.stats import ci, paired_difference
-from tools.config import ROOT
+from tools.config import ROOT, git_state
 
 
 def audit_problem(results: Path = ROOT / "results" / "data-audit") -> str | None:
@@ -147,8 +147,7 @@ def main(argv: list[str] | None = None) -> int:
     bundle = {
         "experiment": cfg["experiment"],
         "prereg": cfg["prereg"],
-        "commit": git("rev-parse", "HEAD"),
-        "dirty": bool(git("status", "--porcelain")),
+        **git_state(require=True),
         "data_version": manifest["content_sha256"],
         "tier": manifest["tier"],
         "bank_sha256": qb.bank_sha256(list(questions.values())),

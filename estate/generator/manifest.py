@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import subprocess
 import sys
 import tomllib
 from collections.abc import Iterable
@@ -29,6 +28,7 @@ from typing import Any
 
 from estate.checks.manifest_validity import validate_manifest
 from estate.checks.spec_refs import check_spec, load_spec
+from tools.config import git_state as config_git_state
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST_VERSION = 1
@@ -214,9 +214,7 @@ def propagate(source: str, edges: Iterable[dict[str, str]], carries: set[str], o
 
 
 def generator_commit() -> dict[str, Any]:
-    head = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, cwd=ROOT, check=False)
-    dirty = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True, cwd=ROOT, check=False)
-    return {"commit": head.stdout.strip() or None, "dirty": bool(dirty.stdout.strip())}
+    return config_git_state()
 
 
 def write_manifest(manifest: Manifest, path: Path) -> None:

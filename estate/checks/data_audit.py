@@ -17,7 +17,6 @@ import csv
 import datetime as dt
 import hashlib
 import json
-import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator
@@ -39,6 +38,7 @@ from estate.generator.manifest import build_manifest, spec_sha256
 from estate.load.raw import file_sha256
 from estate.pii.generate import check_faker_version, rows_sha256
 from tools.config import ROOT, Config, load_config, path_of, warehouse_dsn
+from tools.config import git_state as config_git_state
 
 ALL_GATES = ("DQ1", "DQ2", "DQ3", "DQ4", "DQ5", "DQ6", "DQ7", "DQ8", "DQ9", "DQ10", "DQ11", "DQ12")
 CARD_FIELDS = (
@@ -525,9 +525,7 @@ def drift(previous: dict[str, Any] | None, current: dict[str, Any]) -> list[str]
 
 
 def git_state() -> dict[str, Any]:
-    head = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, cwd=ROOT, check=False)
-    dirty = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True, cwd=ROOT, check=False)
-    return {"commit": head.stdout.strip() or None, "dirty": bool(dirty.stdout.strip())}
+    return config_git_state()
 
 
 def run_audit(cfg: Config, gates: list[str]) -> dict[str, Any]:
