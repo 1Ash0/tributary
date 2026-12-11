@@ -44,3 +44,6 @@ Also abandoned before any grading: E2_20261211T164043Z_61705c7. Every arm's cont
 to the lakehouse it was reading, so parallel arms fought over the same Iceberg tables (commit retries, hundreds of
 snapshots) and slowed to a few questions an hour. From the next run, audit rows go to a per-arm lakehouse inside
 the bundle (audit_<arm>_r<repeat>); the lakehouse an agent reads no longer changes during a run.
+Also abandoned before any grading: E2_20261211T165705Z_c268efb. Its LLM arms paused within minutes on this
+machine's intermittent connection to Groq (4 LLM answers in two hours). The client now waits out connection drops
+for up to 15 minutes per request instead of giving up after a few seconds; no grading rule changed.

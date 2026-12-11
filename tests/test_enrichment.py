@@ -122,3 +122,23 @@ def test_invalid_tool_call_is_a_model_failure_not_an_outage(monkeypatch: pytest.
     monkeypatch.setattr(httpx, "post", lambda *a, **k: httpx.Response(400, json=body, request=req))
     msg = llm.chat_tools(llm.GroqProvider(api_key="t", model="m"), [{"role": "user", "content": "q"}], [])
     assert msg["_model_error"].startswith("tool_use_failed")
+
+
+def test_connection_drops_are_waited_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    import httpx
+
+    from agents import llm
+
+    req = httpx.Request("POST", llm.GROQ_URL)
+    calls = {"n": 0}
+
+    def post(*a: object, **k: object) -> httpx.Response:
+        calls["n"] += 1
+        if calls["n"] < 4:
+            raise httpx.ConnectError("down", request=req)
+        return httpx.Response(200, json={"id": "r", "choices": [{"message": {"content": "{}"}}]}, request=req)
+
+    monkeypatch.setattr(httpx, "post", post)
+    monkeypatch.setattr("agents.llm.time.sleep", lambda s: None)
+    msg = llm.chat_tools(llm.GroqProvider(api_key="t", model="m"), [{"role": "user", "content": "q"}], [])
+    assert msg["content"] == "{}" and calls["n"] == 4

@@ -102,6 +102,7 @@ class GroqProvider:
 
 RETRIES = 4
 RATE_WAIT_MAX_S = 900.0  # per-minute limits: keep waiting this long before giving up on one request
+NET_WAIT_MAX_S = 900.0  # total wait for connection drops in one attempt
 
 
 def _retry_wait(r: httpx.Response | None, attempt: int) -> float:
@@ -119,11 +120,20 @@ def _post(p: GroqProvider, body: dict[str, Any], attempt: int) -> tuple[httpx.Re
     if wait > 0:
         time.sleep(wait)
     p._last = time.monotonic()
-    try:
-        r = httpx.post(GROQ_URL, json=body, timeout=p.timeout_s, headers={"Authorization": f"Bearer {p.api_key}"})
-    except httpx.TransportError as exc:
-        time.sleep(_retry_wait(None, attempt))
-        return None, f"network: {type(exc).__name__}"
+    # Connection drops (flaky network) are waited out without spending an attempt, up to NET_WAIT_MAX_S,
+    # so a short outage slows an arm down instead of pausing the whole run.
+    waited_net = 0.0
+    while True:
+        try:
+            r = httpx.post(GROQ_URL, json=body, timeout=p.timeout_s, headers={"Authorization": f"Bearer {p.api_key}"})
+            break
+        except httpx.TransportError as exc:
+            if waited_net >= NET_WAIT_MAX_S:
+                return None, f"network: {type(exc).__name__} for {waited_net:.0f}s"
+            pause = min(30.0, float(2 ** min(attempt + 1 + int(waited_net // 30), 5)))
+            time.sleep(pause)
+            waited_net += pause
+            p._last = time.monotonic()
     if r.status_code == 429:
         if r.headers.get("x-ratelimit-remaining-requests") == "0":
             raise ProviderError("groq daily request quota exhausted for this key")
