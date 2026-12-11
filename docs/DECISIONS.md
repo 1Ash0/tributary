@@ -325,7 +325,7 @@ its accuracy measures how well the agent uses perfect context, not leakage. Rule
 
 ## ADR-027: C10 playground ("Proof"): a static metadata snapshot, drawn as two misregistered print plates
 Date: 2026-12-12
-Status: accepted (model decision on the owner's instruction "do whatever u feel appropriate"); the owner may revise
+Status: accepted (model decision on the owner's instruction "do whatever u feel appropriate"); items 1 and 5 superseded by ADR-028 (2026-12-12)
 Context: M6 needs a public site that shows what Tributary measured without breaking ADR-007 (no Olist rows), rule 3
 (every number traceable) or rule 6 (agents never read truth). Catalog and "context layer" products all draw one
 graph and present it as truth, usually as glowing nodes on a dark ground. Tributary's finding is the gap between
@@ -349,3 +349,27 @@ Consequence: the site publishes the truth manifest's lineage. Truth was already 
 `estate/spec`, agents under test have no web access, and rule 6 is about the agent process, so the rule holds;
 the cost is that future models may have seen this Estate's lineage in training data. E2-style results on this
 Estate should be read with that in mind, and a fresh Estate seed avoids it.
+
+## ADR-028: C10 playground redesign ("Glass Estate"): the warehouse as a glossy 3D object, the catalog as a lens
+Date: 2026-12-12
+Status: accepted (owner chose this direction and three.js when the "Proof" design was rejected as generic)
+Supersedes: ADR-027 items 1 (print-proof metaphor) and 5 (SVG only, no WebGL). Items 2–4 and the consequence stand.
+Context: the owner reviewed the "Proof" site and rejected it as generic. They asked for something bright, glossy and
+tactile that reads as a new way of looking at metadata, and explicitly not the dark-mode developer-tool look.
+Decision:
+1. One real-time 3D object is the page. Each table is a rounded slab, coloured by schema (raw porcelain, PII orange,
+   staging pearl, marts black gloss, ops chrome), standing on a bright studio floor with soft shadows. Each true
+   column flow is a glass fibre between column ports on the slabs. Indirect flows (filters, group-bys) are dotted.
+2. What a capture source recorded fills the fibre's core: cobalt for recorded and true, pink for recorded but false.
+   A draggable holographic lens shows the Estate as the catalog believes it to be: inside it, unrecorded flows vanish.
+   PII spreads as orange light that turns cobalt where the chosen lineage arm would let governance follow it.
+3. Scrolling directs one shared scene through five chapters (cover, run replay, capture source, SQL x-ray, PII
+   blast radius); text sits on it in white cards. The remaining sections (fact stack, agents, E2 status, survey,
+   method) are on a paper sheet that slides over the stage, and the renderer pauses once the sheet covers it.
+4. Stack: three.js (MIT, ~170 KB gzipped) with custom shaders. Per-fibre state lives in one data texture, so source
+   switches, replay and PII spread change no geometry. Without WebGL the page says so and every control still works.
+   Reduced motion snaps the camera and finishes the replay at once.
+Alternatives considered: keep SVG and restyle it (rejected by the owner as still generic); a graph library such as
+a force layout in WebGL (the usual glowing-network look the owner ruled out, and layout that changes between visits).
+Consequences: the site needs WebGL2 for the full experience and weighs ~210 KB gzipped of script. Slab and fibre
+positions come from the lineage depth, so the layout is the same on every visit and the same for every reader.

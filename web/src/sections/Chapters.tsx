@@ -1,0 +1,304 @@
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import type { All, Edge } from "../data";
+import { fx, pct } from "../data";
+import { reach } from "../graph";
+import { counts, type Source } from "../three/model";
+import { bus, Pills, R, useScene } from "../components/ui";
+
+const piiCopies = (d: All) => d.lineage.pii.reduce((a, p) => a + p.propagates_to.length, 0);
+
+export function Cover({ d }: { d: All }) {
+  const e1 = d.results.e1, e5 = d.results.e5;
+  return (
+    <section id="cover" className="cover" aria-label="When the context lies">
+      <div>
+        <h1>When the context lies.</h1>
+        <p className="lede">
+          Data agents answer from metadata: lineage, tags, glossary links. Tributary runs a real company on real Airflow,
+          captures that metadata the way production tools do, and measures how often it is wrong.{" "}
+          <strong>Every glass fibre is a column that really feeds another. The lit ones are the few the catalog knows.</strong>
+        </p>
+        <div className="hint"><i />Move your cursor: inside the lens is the warehouse as the catalog believes it is.</div>
+      </div>
+      <div className="figs">
+        <div className="fig">
+          <div className="v">{d.lineage.truth.length}<small>+ {d.lineage.truth_indirect.length} indirect</small></div>
+          <div className="k">column-level flows really exist, verified by changing source data and watching what moves.</div>
+        </div>
+        <div className="fig">
+          <div className="v" style={{ color: "var(--cobalt)" }}><R r={e1?.receipt} title="E1">{e1?.overall.column.tp ?? "—"}</R><small>of {d.lineage.truth.length}</small></div>
+          <div className="k">reached the catalog through Airflow's OpenLineage provider. What it records is right; it records almost nothing.</div>
+        </div>
+        <div className="fig">
+          <div className="v" style={{ color: "var(--orange)" }}><R r={e5?.receipt} title="E5">{e5 ? e5.arms["extracted-ol"].tp - d.lineage.pii.length : "—"}</R><small>of {piiCopies(d)}</small></div>
+          <div className="k">downstream copies of personal data a governance layer can see by following that lineage.</div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+export function EstateChapter({ d }: { d: All }) {
+  const scene = useScene();
+  const bar = useRef<HTMLElement>(null);
+  const now = useRef<HTMLDivElement>(null);
+  useEffect(() => bus.on("replay", (p, task) => {
+    if (bar.current) bar.current.style.width = `${(p as number) * 100}%`;
+    if (now.current) now.current.textContent = (task as string | null) ?? ((p as number) >= 1 ? "Run complete" : "");
+  }), []);
+  const rows = (s: string) => d.estate.datasets.filter((x) => x.schema === s).reduce((a, x) => a + (d.estate.row_counts[x.name] ?? 0), 0);
+  const dags = new Set(d.estate.tasks.map((t) => t.dag)).size;
+  const mins = ((Date.parse(d.estate.run.finished) - Date.parse(d.estate.run.started)) / 60000).toFixed(1);
+  const fmt = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n));
+  return (
+    <section id="estate" className="chapter tall left" aria-label="The Estate">
+      <div className="stick card">
+        <h2>A real company, run on real Airflow.</h2>
+        <p>
+          The Estate is the public Olist e-commerce dataset, loaded and modelled the way a data team would: {dags} Airflow
+          DAGs, {Object.keys(d.estate.sql).length} dbt models, {d.estate.datasets.length} Postgres tables. Synthetic personal
+          data is planted on purpose, so we know exactly where it should travel.
+        </p>
+        <div className="trio">
+          <div><b>{rows("raw") ? fmt(rows("raw")) : "—"}</b><span>raw rows loaded</span></div>
+          <div><b>{d.estate.datasets.reduce((a, x) => a + x.columns.length, 0)}</b><span>columns tracked</span></div>
+          <div><b>{d.lineage.truth.length + d.lineage.truth_indirect.length}</b><span>true flows between them</span></div>
+        </div>
+        <p className="small" style={{ marginBottom: 0 }}>
+          Replaying the last full run ({mins} min, {d.estate.run.spans.length} tasks) from its own OpenLineage timestamps.
+          Each fibre fills as the task that writes it runs.
+        </p>
+        <div className="progress"><i ref={bar} /></div>
+        <div className="now" ref={now} />
+        <div className="row" style={{ marginBottom: 0 }}>
+          <button className="btn" onClick={() => scene?.replay()}>Replay the run</button>
+          <R r={d.estate.run.receipt} title="run record"><span className="small">run record</span></R>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+const SOURCES = [["extracted-ol", "OpenLineage"], ["parsed-sql", "Parsed SQL"], ["none", "Nothing"]] as const;
+
+export function RegistrationChapter({ d }: { d: All }) {
+  const scene = useScene();
+  const [src, setSrc] = useState<Source>("extracted-ol");
+  const [lens, setLens] = useState(false);
+  const c = useMemo(() => (scene ? counts(scene.model, src) : null), [scene, src]);
+  const live = useRef({ src, lens });
+  live.current = { src, lens };
+  const here = useRef(false);
+  useEffect(() => { if (here.current) { scene?.setSource(src); scene?.setLens(lens); } }, [scene, src, lens]);
+  // the scene is shared: apply this chapter's choices only while it is the one on screen
+  useEffect(() => bus.on("chapter", (ch) => {
+    here.current = ch === "registration";
+    if (here.current) { scene?.setSource(live.current.src); scene?.setLens(live.current.lens); }
+  }), [scene]);
+  const e1 = d.results.e1;
+  const tags = e1 ? Object.entries(e1.by_coverage_tag).filter(([, v]) => v.column.tp + v.column.fn + v.table.tp + v.table.fn > 0) : [];
+  return (
+    <section id="registration" className="chapter tall right" aria-label="What the catalog captured">
+      <div className="stick card">
+        <h2>The catalog sees a sliver.</h2>
+        <p>
+          Switch what fills the fibres. <strong>OpenLineage</strong> is what Airflow emits out of the box.{" "}
+          <strong>Parsed SQL</strong> is Tributary's own parser reading dbt and task SQL. Dotted fibres are filters and
+          group-bys: columns that never reach the output but decide every row.
+        </p>
+        <div className="row"><Pills label="Capture source" value={src} options={SOURCES} onChange={setSrc} /></div>
+        <label className="toggle"><input type="checkbox" checked={lens} onChange={(e) => setLens(e.target.checked)} />Look through the catalog's lens</label>
+        {c && (
+          <div className="trio">
+            <div><b style={{ color: "var(--cobalt)" }}>{c.tp}</b><span>true and captured</span></div>
+            <div><b>{c.fn}</b><span>true, missed</span></div>
+            <div><b style={{ color: c.fp ? "var(--false)" : undefined }}>{c.fp}</b><span>captured, false</span></div>
+          </div>
+        )}
+        <div className="keys">
+          <span><i className="sw glass" />a true flow nobody recorded</span>
+          <span><i className="sw cobalt" />recorded and true</span>
+          <span><i className="sw false" />recorded but not real</span>
+          <span><i className="sw dots" />filter or group-by (indirect)</span>
+        </div>
+        {e1 && (
+          <details className="more">
+            <summary>E1, the preregistered measurement</summary>
+            <p className="small">
+              OpenLineage column F1 <strong><R r={e1.receipt} title="E1">{fx(e1.overall.column.f1, 3)}</R></strong>, precision{" "}
+              {pct(e1.overall.column.precision)}, recall {pct(e1.overall.column.recall, 1)}, identical across {e1.runs} runs.
+              95% CI {fx(e1.ci95_f1.column[0])}–{fx(e1.ci95_f1.column[1])}, bootstrapped over tasks; it is wide because one
+              dbt task carries most edges.
+            </p>
+            <div className="scroll">
+              <table className="tbl">
+                <thead><tr><th>Operator kind</th><th className="r">true</th><th className="r">caught</th></tr></thead>
+                <tbody>{tags.map(([k, v]) => (
+                  <tr key={k}><td>{k.replace(/-/g, " ")}</td><td className="r">{v.column.tp + v.column.fn || v.table.tp + v.table.fn}</td><td className="r">{v.column.tp + v.column.fn ? v.column.tp : v.table.tp}</td></tr>
+                ))}</tbody>
+              </table>
+            </div>
+          </details>
+        )}
+      </div>
+    </section>
+  );
+}
+
+const KW = new Set("select from where group by order having join left right inner outer full on as and or not case when then else end with distinct union all over partition coalesce cast sum count avg min max nullif lower upper trim round date_trunc interval is null in between like limit filter ref".split(" "));
+const last = (q: string) => q.slice(q.lastIndexOf(".") + 1);
+
+export function XRayChapter({ d }: { d: All }) {
+  const scene = useScene();
+  const models = useMemo(() => Object.keys(d.estate.sql).sort(), [d]);
+  const [model, setModel] = useState(models.includes("mart.monthly_kpis") ? "mart.monthly_kpis" : models[0]);
+  const [col, setCol] = useState<string | null>(null);
+  useEffect(() => bus.on("pick", (id) => { if (d.estate.sql[id as string]) { setModel(id as string); setCol(null); } }), [d]);
+  const active = useRef(false);
+  useEffect(() => bus.on("chapter", (c) => { active.current = c === "xray"; if (active.current) scene?.setFocus(model); }), [scene, model]);
+  useEffect(() => { if (active.current) scene?.setFocus(model); }, [scene, model]);
+  const inModel = (e: Edge) => e.dst.startsWith(model + ".") || e.dst === model;
+  const truth = [...d.lineage.truth, ...d.lineage.truth_indirect].filter(inModel);
+  const mine = (d.lineage.captured["parsed-sql"] ?? []).filter(inModel);
+  const sel = (es: Edge[]) => es.filter((e) => e.dst !== model && (!col || e.dst === `${model}.${col}`));
+  const tSrc = sel(truth), pSrc = sel(mine);
+  const blue = new Set(tSrc.map((e) => last(e.src))), cob = new Set(pSrc.map((e) => last(e.src)));
+  const indirect = truth.filter((e) => e.dst === model);
+  const pInd = new Set(mine.filter((e) => e.dst === model).map((e) => e.src));
+  const ds = d.estate.datasets.find((x) => x.name === model);
+  const status = (c: string) => {
+    const t = new Set(truth.filter((e) => e.dst === `${model}.${c}`).map((e) => e.src));
+    const p = new Set(mine.filter((e) => e.dst === `${model}.${c}`).map((e) => e.src));
+    if ([...t].some((s) => !p.has(s))) return "var(--glass)";
+    if ([...p].some((s) => !t.has(s))) return "var(--false)";
+    return t.size ? "var(--cobalt)" : "#d9d8d3";
+  };
+  const parts = d.estate.sql[model].split(/([A-Za-z_][A-Za-z0-9_]*)/);
+  return (
+    <section id="xray" className="chapter tall right" aria-label="How lineage is read out of SQL">
+      <div className="stick card" style={{ width: "min(640px, 100%)" }}>
+        <h2>Lineage is read, not observed.</h2>
+        <p>
+          Most column lineage is reconstructed by parsing SQL. Pick a model (or click a slab in the scene) and an output
+          column. <strong>Cobalt</strong> marks the source columns the parser found; <strong>grey</strong> marks true sources it missed.
+        </p>
+        <div className="row" style={{ marginTop: 0 }}>
+          <select aria-label="dbt model" value={model} onChange={(e) => { setModel(e.target.value); setCol(null); }} style={{ width: "auto", flex: 1 }}>
+            {models.map((m) => <option key={m} value={m}>{m}</option>)}
+          </select>
+        </div>
+        <pre className="sql" tabIndex={0} aria-label={`SQL of ${model}`}>
+          {parts.map((p, i) => {
+            if (i % 2 === 0) return <Fragment key={i}>{p}</Fragment>;
+            const lc = p.toLowerCase();
+            if (KW.has(lc)) return <span key={i} className="kw">{p}</span>;
+            const cls = cob.has(lc) ? "hit-c" : blue.has(lc) ? "hit-t" : "";
+            return cls ? <span key={i} className={cls}>{p}</span> : <Fragment key={i}>{p}</Fragment>;
+          })}
+        </pre>
+        <div className="cols even" style={{ marginTop: 18, gap: 18 }}>
+          <div>
+            <span className="label">Output columns</span>
+            <div className="outcols">
+              {(ds?.columns ?? []).map((c) => (
+                <button key={c.name} aria-pressed={col === c.name} onClick={() => setCol(col === c.name ? null : c.name)}>
+                  <i className="dot" style={{ background: status(c.name) }} />{c.name}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <span className="label">{col ? `What feeds ${col}` : "Every flow into this model"}</span>
+            <div className="flows">
+              {[...new Set([...tSrc, ...pSrc].map((e) => e.src))].map((s) => {
+                const t = tSrc.some((e) => e.src === s), p = pSrc.some((e) => e.src === s);
+                return <div key={s} style={{ color: t && p ? "var(--cobalt)" : t ? "var(--ink-3)" : "var(--false)" }}>{t && p ? "●" : t ? "○" : "×"} {s}</div>;
+              })}
+              {indirect.length > 0 && !col && <div style={{ marginTop: 10, color: "var(--ink-2)" }}>Shapes every row:</div>}
+              {!col && indirect.map((e) => (
+                <div key={e.src + e.type} style={{ color: pInd.has(e.src) ? "var(--cobalt)" : "var(--ink-3)" }}>{pInd.has(e.src) ? "●" : "○"} {e.type} · {last(e.src)}</div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+const ARMS = [["parsed-sql", "Parsed SQL"], ["extracted-ol", "OpenLineage"], ["faulty", "Faults injected"]] as const;
+type Arm = (typeof ARMS)[number][0];
+
+export function BlastChapter({ d }: { d: All }) {
+  const scene = useScene();
+  const e5 = d.results.e5;
+  const [pii, setPii] = useState(d.lineage.pii[0]?.column ?? "");
+  const [arm, setArm] = useState<Arm>("extracted-ol");
+  const injected = useMemo(() => (e5?.fault.injected ?? []).map((x) => String((x as { target: string }).target)).filter((t) => t.includes("->")), [e5]);
+  const [dropN, setDropN] = useState(injected.length);
+  const carries = useMemo(() => new Set(d.lineage.carries ?? []), [d]);
+  const armEdges = useMemo(() => {
+    const base = (d.lineage.captured[arm === "faulty" ? "parsed-sql" : arm] ?? []).filter((e) => e.kind === "lineage_column" && carries.has(e.type ?? ""));
+    if (arm !== "faulty") return base;
+    const drop = new Set(injected.slice(0, dropN).map((t) => t.replace("->", ">")));
+    return base.filter((e) => !drop.has(`${e.src}>${e.dst}`));
+  }, [d, arm, dropN, injected, carries]);
+  const all = d.lineage.pii.flatMap((p) => p.propagates_to.map((t) => [p.column, t] as const));
+  const caught = all.filter(([s, t]) => reach(s, armEdges).has(t)).length;
+  const targets = d.lineage.pii.find((p) => p.column === pii)?.propagates_to ?? [];
+  const mine = reach(pii, armEdges);
+  const active = useRef(false);
+  const push = () => scene?.setPII({ seed: pii, known: new Set(armEdges.map((e) => `${e.src}>${e.dst}`)), targets, guarded: new Set(targets.filter((t) => mine.has(t))), carries: [...carries] });
+  const pushRef = useRef(push);
+  pushRef.current = push;
+  useEffect(() => bus.on("chapter", (c) => { active.current = c === "blast"; if (active.current) pushRef.current(); }), []);
+  useEffect(() => { if (active.current) push(); }, [scene, pii, arm, dropN]); // eslint-disable-line react-hooks/exhaustive-deps
+  const measured = arm === "faulty" ? e5?.arms["parsed-sql+drop_edge"] : e5?.arms[arm];
+  return (
+    <section id="blast" className="chapter tall left" aria-label="Personal data and governance">
+      <div className="stick card">
+        <h2>Governance only guards what lineage admits.</h2>
+        <p>
+          {d.lineage.pii.length} synthetic personal-data columns were planted. Policy follows lineage: whatever is derived
+          from an email is treated as an email. Watch one spread. <strong style={{ color: "var(--orange)" }}>Orange</strong> is
+          personal data moving where no policy follows; <strong style={{ color: "var(--cobalt)" }}>cobalt</strong> is movement the
+          governance layer can see.
+        </p>
+        <select aria-label="Personal-data column" value={pii} onChange={(e) => setPii(e.target.value)}>
+          {d.lineage.pii.map((p) => <option key={p.column} value={p.column}>{p.column} ({p.kind.replace("_", " ")})</option>)}
+        </select>
+        <div className="row"><Pills label="Lineage the governance layer uses" value={arm} options={ARMS} onChange={setArm} /></div>
+        {arm === "faulty" && (
+          <div style={{ marginBottom: 12 }}>
+            <label className="label" htmlFor="drop">{dropN} of {injected.length} edges removed: E5's exact faults, seed {e5?.fault.seed}</label>
+            <input id="drop" type="range" min={0} max={injected.length} value={dropN} onChange={(e) => setDropN(+e.target.value)} />
+          </div>
+        )}
+        <div style={{ display: "flex", alignItems: "baseline", gap: 14, margin: "6px 0 8px" }}>
+          <span className="big" style={{ color: caught < all.length ? "var(--orange)" : "var(--cobalt)" }}>{caught}/{all.length}</span>
+          <span className="small">downstream copies of personal data under policy, across all {d.lineage.pii.length} planted columns</span>
+        </div>
+        <div className="flows">
+          {targets.map((t) => <div key={t} style={{ color: mine.has(t) ? "var(--cobalt)" : "var(--orange)" }}>{mine.has(t) ? "● guarded" : "○ unguarded"} · {t}</div>)}
+        </div>
+        {e5 && measured && (
+          <details className="more">
+            <summary>E5, the preregistered measurement</summary>
+            <div className="scroll">
+              <table className="tbl">
+                <thead><tr><th>Lineage</th><th className="r">edges</th><th className="r">PII recall</th></tr></thead>
+                <tbody>{Object.entries(e5.arms).map(([k, v]) => (
+                  <tr key={k}><td>{k}</td><td className="r">{v.lineage_edges}</td><td className="r"><R r={e5.receipt} title={`E5 · ${k}`}>{pct(v.recall)}</R></td></tr>
+                ))}</tbody>
+              </table>
+            </div>
+            <p className="small" style={{ marginTop: 10 }}>
+              E5's recall counts all {d.lineage.pii.length + all.length} tags, including the {d.lineage.pii.length} declared source
+              columns every arm knows. Here that is {d.lineage.pii.length + caught} of {d.lineage.pii.length + all.length}; measured {measured.tp}.
+            </p>
+          </details>
+        )}
+      </div>
+    </section>
+  );
+}

@@ -104,3 +104,19 @@ def test_ol_sample_is_valid_openlineage_without_sql_or_statistics(tmp_path: Path
     assert e["job"] == {"namespace": "n", "name": "dag.task"}
     assert e["outputs"][0]["facets"]["columnLineage"]["fields"]["x"]["inputFields"][0]["field"] == "x"
     assert e["inputs"][0]["facets"] == {}
+
+
+def test_row_counts_fall_back_to_the_latest_full_audit(tmp_path: Path) -> None:
+    audit = tmp_path / "results" / "data-audit"
+    audit.mkdir(parents=True)
+    gates = [
+        {"gate": "DQ5", "metrics": {"a -> b": {"rows": 9}}},
+        {"gate": "DQ6", "metrics": {"raw.orders": {"rows": 7}, "note": "x"}},
+    ]
+    (audit / "20260101T000000+0000_aaaaaaa.json").write_text(
+        json.dumps({"gates": [{"gate": "DQ6", "metrics": {"raw.orders": {"rows": 1}}}]})
+    )
+    (audit / "20260102T000000+0000_bbbbbbb.json").write_text(json.dumps({"gates": gates}))
+    (audit / "20260103T000000+0000_ccccccc_partial.json").write_text(json.dumps({"gates": []}))
+    assert export_web.audit_row_counts(tmp_path) == {"raw.orders": 7}
+    assert export_web.audit_row_counts(tmp_path / "missing") == {}

@@ -104,7 +104,22 @@ def row_counts(src: Path, names: list[str]) -> dict[str, int]:
                     out[n] = int(row[0]) if row else 0
         return out
     except Exception:
+        return audit_row_counts(src)
+
+
+def audit_row_counts(src: Path) -> dict[str, int]:
+    """Fallback when the warehouse is down: the counts gate DQ6 recorded in the latest full data audit."""
+    audits = sorted(p for p in (src / "results" / "data-audit").glob("*.json") if "_partial" not in p.name)
+    if not audits:
         return {}
+    for g in _json(audits[-1]).get("gates", []):
+        if g.get("gate") == "DQ6":
+            return {
+                k: int(v["rows"])
+                for k, v in g.get("metrics", {}).items()
+                if isinstance(v, dict) and isinstance(v.get("rows"), int)
+            }
+    return {}
 
 
 def run_replay(src: Path) -> dict[str, Any]:

@@ -1,0 +1,39 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { All } from "../data";
+import { EstateScene } from "../three/scene";
+import { bus, SceneCtx } from "./ui";
+
+/** Fixed full-screen WebGL stage behind the page, with its HUD layer. Children get the scene through context. */
+export function Stage({ d, children }: { d: All; children: ReactNode }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const hud = useRef<HTMLDivElement>(null);
+  const [scene, setScene] = useState<EstateScene | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!canvas.current || !hud.current) return;
+    let s: EstateScene;
+    try {
+      s = new EstateScene(canvas.current, hud.current, d, {
+        pick: (id) => bus.emit("pick", id),
+        replay: (p, task) => bus.emit("replay", p, task),
+      });
+    } catch (err) {
+      console.error(err);
+      setFailed(true);
+      return;
+    }
+    if (import.meta.env.DEV) (window as unknown as { __scene: EstateScene }).__scene = s;
+    setScene(s);
+    return () => s.dispose();
+  }, [d]);
+  return (
+    <SceneCtx.Provider value={scene}>
+      <div className="stage" aria-hidden>
+        <canvas ref={canvas} />
+      </div>
+      <div className="hud" ref={hud} aria-hidden />
+      {failed && <div className="nogl">This browser could not start WebGL, so the 3D Estate is off. Every number and control below still works.</div>}
+      {children}
+    </SceneCtx.Provider>
+  );
+}

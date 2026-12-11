@@ -1,102 +1,103 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { loadAll, type All } from "./data";
-import { Grain, InkFilters } from "./components/bits";
-import { Cover, EstateSheet } from "./sections/Opening";
-import { RegistrationSheet } from "./sections/Registration";
-import { XRaySheet } from "./sections/XRay";
-import { BlastSheet } from "./sections/Blast";
-import { FactStackSheet } from "./sections/FactStack";
-import { AgentsSheet, InterrogationSheet } from "./sections/Agents";
-import { SurveySheet } from "./sections/Survey";
-import { MethodSheet } from "./sections/Method";
+import { Stage } from "./components/Stage";
+import { bus, useScene } from "./components/ui";
+import type { Chapter } from "./three/scene";
+import { BlastChapter, Cover, EstateChapter, RegistrationChapter, XRayChapter } from "./sections/Chapters";
+import { AgentsSection, FactsSection, InterrogationSection, MethodSection, SurveySection } from "./sections/Sheet";
 
-const PLATES = [
-  ["cover", "00", "Cover"],
-  ["estate", "01", "The Estate"],
-  ["registration", "02", "Registration"],
-  ["xray", "03", "SQL X-ray"],
-  ["blast", "04", "Blast radius"],
-  ["facts", "05", "Fact stack"],
-  ["agents", "06", "Agents"],
-  ["interrogation", "07", "Interrogation"],
-  ["survey", "08", "Survey yours"],
-  ["method", "09", "Method"],
-] as const;
+const CHAPTERS: [Chapter, string][] = [
+  ["cover", "Overview"],
+  ["estate", "Estate"],
+  ["registration", "Capture"],
+  ["xray", "SQL"],
+  ["blast", "PII"],
+  ["facts", "Facts"],
+  ["agents", "Agents"],
+  ["interrogation", "E2"],
+  ["survey", "Survey"],
+  ["method", "Method"],
+];
 
-function useCurrentPlate() {
-  const [cur, setCur] = useState<string>(PLATES[0][0]);
+function Director() {
+  const scene = useScene();
+  const [cur, setCur] = useState<Chapter>("cover");
+  const curRef = useRef(cur);
   useEffect(() => {
-    const io = new IntersectionObserver(
-      (es) => es.forEach((e) => e.isIntersecting && setCur(e.target.id)),
-      { rootMargin: "-45% 0px -50% 0px" },
-    );
-    PLATES.forEach(([id]) => { const el = document.getElementById(id); if (el) io.observe(el); });
+    const io = new IntersectionObserver((es) => {
+      for (const e of es) if (e.isIntersecting) setCur(e.target.id as Chapter);
+    }, { rootMargin: "-45% 0px -50% 0px" });
+    CHAPTERS.forEach(([id]) => { const el = document.getElementById(id); if (el) io.observe(el); });
     return () => io.disconnect();
-  });
-  return cur;
+  }, []);
+  useEffect(() => {
+    curRef.current = cur;
+    scene?.setChapter(cur);
+    bus.emit("chapter", cur);
+    history.replaceState(null, "", cur === "cover" ? location.pathname : `#${cur}`);
+    document.querySelector('.nav a[aria-current="true"]')?.scrollIntoView({ inline: "nearest", block: "nearest" });
+  }, [cur, scene]);
+  useEffect(() => {
+    if (!scene) return;
+    const sheet = document.querySelector(".sheet");
+    const check = () => scene.setPaused(!!sheet && sheet.getBoundingClientRect().top <= 0);
+    addEventListener("scroll", check, { passive: true });
+    check();
+    return () => removeEventListener("scroll", check);
+  }, [scene]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (e.metaKey || e.ctrlKey || e.altKey || /INPUT|SELECT|TEXTAREA/.test(t.tagName)) return;
+      const i = CHAPTERS.findIndex(([id]) => id === curRef.current);
+      const go = (j: number) => document.getElementById(CHAPTERS[Math.max(0, Math.min(CHAPTERS.length - 1, j))][0])?.scrollIntoView();
+      if (e.key === "j" || e.key === "ArrowDown" && e.shiftKey) go(i + 1);
+      else if (e.key === "k" || e.key === "ArrowUp" && e.shiftKey) go(i - 1);
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, []);
+  return (
+    <nav className="nav" aria-label="Chapters">
+      <a className="brand" href="#cover" onClick={(e) => { e.preventDefault(); scrollTo({ top: 0 }); }}><i /><span>Tributary</span></a>
+      <ol>
+        {CHAPTERS.map(([id, t]) => <li key={id}><a href={`#${id}`} aria-current={cur === id}>{t}</a></li>)}
+      </ol>
+      <a className="gh" href="https://github.com/1Ash0/tributary">GitHub</a>
+    </nav>
+  );
 }
 
 export function App() {
   const [d, setD] = useState<All | null>(null);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => { loadAll().then(setD, (e) => setErr(String(e))); }, []);
-  const cur = useCurrentPlate();
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement;
-      if (e.metaKey || e.ctrlKey || e.altKey || /INPUT|SELECT|TEXTAREA/.test(t.tagName)) return;
-      const i = PLATES.findIndex(([id]) => id === cur);
-      const go = (j: number) => { const id = PLATES[Math.max(0, Math.min(PLATES.length - 1, j))][0]; document.getElementById(id)?.scrollIntoView(); history.replaceState(null, "", `#${id}`); };
-      if (e.key === "j") go(i + 1);
-      else if (e.key === "k") go(i - 1);
-      else if (/^[0-9]$/.test(e.key)) go(+e.key);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [cur]);
-
   useEffect(() => {
     if (d && location.hash) requestAnimationFrame(() => document.getElementById(location.hash.slice(1))?.scrollIntoView());
   }, [d]);
-
+  if (err) return <div className="nogl"><div><h2>The data didn't load.</h2><p>{err}</p></div></div>;
+  if (!d) return <div className="nogl">Building the Estate…</div>;
   return (
-    <>
-      <InkFilters />
-      <Grain />
-      <nav className="rail" aria-label="Plates">
-        <div className="rail-brand">Tributary<small>a benchmark for the metadata data agents trust</small></div>
-        <ol>
-          {PLATES.map(([id, n, t]) => (
-            <li key={id}><a href={`#${id}`} aria-current={cur === id}><span className="n">{n}</span><span className="t">{t}</span></a></li>
-          ))}
-        </ol>
-        <div className="rail-foot">
-          <kbd>J</kbd> <kbd>K</kbd> next · previous<br /><kbd>0</kbd>–<kbd>9</kbd> jump to plate<br />
-          <a href="https://github.com/1Ash0/tributary">source on GitHub</a>
-        </div>
-      </nav>
+    <Stage d={d}>
+      <Director />
       <main>
-        {err && <section className="sheet"><div className="inner"><h2>The plates didn't load.</h2><p className="lede mono">{err}</p></div></section>}
-        {!d && !err && <section className="sheet cover"><div className="inner"><p className="label">Inking the plates…</p></div></section>}
-        {d && (
-          <>
-            <Cover d={d} />
-            <EstateSheet d={d} />
-            <RegistrationSheet d={d} />
-            <XRaySheet d={d} />
-            <BlastSheet d={d} />
-            <FactStackSheet d={d} />
-            <AgentsSheet d={d} />
-            <InterrogationSheet d={d} />
-            <SurveySheet d={d} />
-            <MethodSheet d={d} />
-            <footer style={{ padding: "40px 64px 60px", fontSize: 14 }} className="muted">
-              Tributary · exported {d.results.exported_at.slice(0, 10)} · {d.results.licence}
-            </footer>
-          </>
-        )}
+        <Cover d={d} />
+        <EstateChapter d={d} />
+        <RegistrationChapter d={d} />
+        <XRayChapter d={d} />
+        <BlastChapter d={d} />
+        <div className="sheet">
+          <FactsSection d={d} />
+          <AgentsSection d={d} />
+          <InterrogationSection d={d} />
+          <SurveySection d={d} />
+          <MethodSection d={d} />
+          <footer className="foot">
+            <span>Tributary · an open benchmark for data context layers</span>
+            <span>Exported {d.results.exported_at.slice(0, 10)} · {d.results.licence}</span>
+          </footer>
+        </div>
       </main>
-    </>
+    </Stage>
   );
 }

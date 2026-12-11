@@ -1,0 +1,634 @@
+import * as THREE from "three";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import type { All } from "../data";
+import { buildModel, captured, type Fibre, type Model, type Source } from "./model";
+import { BEAM, CORE, SHEATH } from "./shaders";
+
+export type Chapter = "cover" | "estate" | "registration" | "xray" | "blast" | "facts" | "agents" | "interrogation" | "survey" | "method";
+
+export const COLORS = { bg: "#ecebe7", ink: "#0d0e11", cobalt: "#2b3cff", orange: "#ff5a1f", false: "#ff2e7a" };
+
+const SCHEMA: Record<string, THREE.MeshPhysicalMaterialParameters> = {
+  raw: { color: "#f6f4ef", roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.14 },
+  pii: { color: "#ff5a1f", roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.06 },
+  stg: { color: "#cfd5df", roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.04, iridescence: 0.55, iridescenceIOR: 1.35 },
+  mart: { color: "#121318", roughness: 0.26, clearcoat: 1, clearcoatRoughness: 0.03 },
+  ops: { color: "#d6d9de", metalness: 1, roughness: 0.14 },
+};
+
+interface PIIState { seed: string; known: Set<string>; targets: string[]; guarded: Set<string>; carries: Set<string> }
+
+export interface SceneEvents {
+  hover?: (slab: string | null) => void;
+  pick?: (slab: string) => void;
+  replay?: (progress: number, task: string | null) => void;
+}
+
+const damp = (a: number, b: number, k: number, dt: number) => a + (b - a) * (1 - Math.exp(-k * dt));
+
+export class EstateScene {
+  readonly model: Model;
+  private renderer: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private camera = new THREE.PerspectiveCamera(30, 1, 0.5, 600);
+  private clock = new THREE.Clock();
+  private state: THREE.DataTexture;
+  private cur: Float32Array;
+  private tgt: Float32Array;
+  private delay: Float32Array;
+  private dyeDelay: Float32Array;
+  private sheath: THREE.ShaderMaterial;
+  private core: THREE.ShaderMaterial;
+  private slabMeshes: THREE.Mesh[] = [];
+  private lens: THREE.Group;
+  private lensPos = new THREE.Vector3();
+  private lensGoal = new THREE.Vector3();
+  private lensOn = 1;
+  private lensWanted = true;
+  private pointer: THREE.Vector2 | null = null;
+  private ray = new THREE.Raycaster();
+  private camPos = new THREE.Vector3();
+  private camTgt = new THREE.Vector3();
+  private wantPos = new THREE.Vector3();
+  private wantTgt = new THREE.Vector3();
+  private chapter: Chapter = "cover";
+  private source: Source = "extracted-ol";
+  private focus: string | null = null;
+  private hovered: string | null = null;
+  private pii: PIIState | null = null;
+  private rings: THREE.InstancedMesh;
+  private ringInfo: { q: string; guarded: boolean }[] = [];
+  private replayT = -1;
+  private replayPlan: { start: number[]; dur: number[]; spans: { t0: number; t1: number; task: string }[]; total: number } | null = null;
+  private labels: { el: HTMLElement; at: THREE.Vector3; show: (c: Chapter) => boolean }[] = [];
+  private hoverLabel: HTMLElement;
+  private raf = 0;
+  private visible = true;
+  private motion: boolean;
+  private time = 0;
+  private dim = 1;
+  private disposed = false;
+  private overCanvas = false;
+  private paused = false;
+
+  constructor(private canvas: HTMLCanvasElement, private overlay: HTMLElement, private d: All, private events: SceneEvents = {}) {
+    this.motion = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    this.model = buildModel(d);
+    const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" }));
+    r.setPixelRatio(Math.min(devicePixelRatio, 1.8));
+    r.toneMapping = THREE.ACESFilmicToneMapping;
+    r.toneMappingExposure = 1.05;
+    r.shadowMap.enabled = true;
+    r.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const bg = new THREE.Color(COLORS.bg);
+    this.scene.background = bg;
+    const S = this.model.size;
+    this.scene.fog = new THREE.Fog(bg, S * 1.1, S * 2.9);
+    const pm = new THREE.PMREMGenerator(r);
+    this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.85;
+    pm.dispose();
+
+    this.scene.add(new THREE.HemisphereLight("#ffffff", "#cfd3da", 0.55));
+    const sun = new THREE.DirectionalLight("#ffffff", 1.7);
+    const [cx, , cz] = this.model.centre;
+    sun.position.set(cx - S * 0.25, S * 0.7, cz + S * 0.35);
+    sun.target.position.set(cx, 0, cz);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    const sc = sun.shadow.camera;
+    sc.left = -S * 0.75; sc.right = S * 0.75; sc.top = S * 0.75; sc.bottom = -S * 0.75; sc.near = 1; sc.far = S * 2.5;
+    sun.shadow.radius = 5;
+    sun.shadow.bias = -0.0004;
+    this.scene.add(sun, sun.target);
+
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(S * 8, S * 8), new THREE.ShadowMaterial({ color: "#2a2f3a", opacity: 0.16 }));
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    this.scene.add(floor);
+
+    this.buildSlabs();
+    this.buildFiles();
+    const n = this.model.fibres.length;
+    this.cur = new Float32Array(n * 4);
+    this.tgt = new Float32Array(n * 4);
+    this.delay = new Float32Array(n);
+    this.dyeDelay = new Float32Array(n);
+    for (let i = 0; i < n; i++) { this.cur[i * 4 + 3] = -1; this.tgt[i * 4 + 3] = -1; }
+    this.state = new THREE.DataTexture(this.cur, n, 1, THREE.RGBAFormat, THREE.FloatType);
+    this.state.needsUpdate = true;
+    const uniforms = {
+      uState: { value: this.state },
+      uLens: { value: new THREE.Vector3(0, 0, 3.4) },
+      uLensOn: { value: 1 },
+      uDim: { value: 1 },
+      uMode: { value: 0 },
+      uTime: { value: 0 },
+      uMotion: { value: this.motion ? 1 : 0 },
+      uCobalt: { value: new THREE.Color(COLORS.cobalt) },
+      uFalseCol: { value: new THREE.Color(COLORS.false) },
+      uDye: { value: new THREE.Color(COLORS.orange) },
+      uInk: { value: new THREE.Color("#22252d") },
+    };
+    this.sheath = new THREE.ShaderMaterial({ ...SHEATH, uniforms, transparent: true, depthWrite: false });
+    this.core = new THREE.ShaderMaterial({ ...CORE, uniforms });
+    const [sheathGeo, coreGeo] = this.buildFibres();
+    const coreMesh = new THREE.Mesh(coreGeo, this.core);
+    const sheathMesh = new THREE.Mesh(sheathGeo, this.sheath);
+    sheathMesh.renderOrder = 2;
+    this.scene.add(coreMesh, sheathMesh);
+
+    this.lens = this.buildLens();
+    this.scene.add(this.lens);
+    this.rings = new THREE.InstancedMesh(new THREE.TorusGeometry(0.2, 0.035, 12, 40), new THREE.MeshPhysicalMaterial({ roughness: 0.2, clearcoat: 1 }), 40);
+    this.rings.count = 0;
+    this.scene.add(this.rings);
+
+    this.hoverLabel = document.createElement("div");
+    this.hoverLabel.className = "hud-tag hover";
+    overlay.appendChild(this.hoverLabel);
+    this.buildStageLabels();
+
+    const [x, , z] = this.model.centre;
+    this.lensPos.set(x, 0, z);
+    this.lensGoal.copy(this.lensPos);
+    this.pose(true);
+    this.applySource(true);
+
+    addEventListener("pointermove", this.onMove);
+    document.documentElement.addEventListener("pointerleave", this.onLeave);
+    canvas.addEventListener("click", this.onClick);
+    addEventListener("resize", this.resize);
+    document.addEventListener("visibilitychange", this.onVis);
+    this.resize();
+    this.loop();
+  }
+
+  // ------------------------------------------------------------------------------------------------ build
+
+  private buildSlabs() {
+    const mats = new Map<string, THREE.MeshPhysicalMaterial>();
+    const portGeo = new THREE.CylinderGeometry(0.045, 0.045, 0.03, 12);
+    const total = [...this.model.slabs.values()].reduce((a, s) => a + s.cols.length, 0);
+    const ports = new THREE.InstancedMesh(portGeo, new THREE.MeshPhysicalMaterial({ color: "#7d8594", roughness: 0.3, metalness: 0.6 }), total);
+    const m = new THREE.Matrix4();
+    let k = 0;
+    for (const s of this.model.slabs.values()) {
+      if (!mats.has(s.schema)) mats.set(s.schema, new THREE.MeshPhysicalMaterial(SCHEMA[s.schema] ?? SCHEMA.raw));
+      const geo = new RoundedBoxGeometry(s.w, s.h, s.d, 5, Math.min(0.16, s.h * 0.4));
+      const mesh = new THREE.Mesh(geo, mats.get(s.schema)!);
+      mesh.position.set(s.x, s.h / 2, s.z);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.userData.id = s.id;
+      this.slabMeshes.push(mesh);
+      this.scene.add(mesh);
+      s.cols.forEach((c) => {
+        for (const side of ["in", "out"] as const) {
+          const p = this.model.port(`${s.id}.${c}`, side)!;
+          if (side === "in" && k < total) { m.makeTranslation(p[0], p[1] + 0.012, p[2]); ports.setMatrixAt(k++, m); }
+        }
+      });
+    }
+    ports.count = k;
+    this.scene.add(ports);
+  }
+
+  private buildFiles() {
+    const glass = new THREE.MeshPhysicalMaterial({ color: "#ffffff", transmission: 1, thickness: 0.8, roughness: 0.12, ior: 1.4, clearcoat: 1 });
+    const lineMat = new THREE.LineDashedMaterial({ color: "#9aa2b0", dashSize: 0.25, gapSize: 0.18 });
+    for (const f of this.model.files) {
+      const box = new THREE.Mesh(new RoundedBoxGeometry(1.1, 0.7, 1.5, 4, 0.12), glass);
+      box.position.set(f.x, 0.35, f.z);
+      box.castShadow = true;
+      this.scene.add(box);
+      for (const t of f.feeds) {
+        const s = this.model.slabs.get(t);
+        if (!s) continue;
+        const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(f.x + 0.55, 0.05, f.z), new THREE.Vector3(s.x - s.w / 2, 0.05, s.z)]);
+        const line = new THREE.Line(g, lineMat);
+        line.computeLineDistances();
+        this.scene.add(line);
+      }
+    }
+  }
+
+  private buildFibres(): [THREE.BufferGeometry, THREE.BufferGeometry] {
+    const sheaths: THREE.BufferGeometry[] = [];
+    const cores: THREE.BufferGeometry[] = [];
+    for (const f of this.model.fibres) {
+      const a = this.model.port(f.src, "out")!, b = this.model.port(f.dst, "in")!;
+      const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b);
+      const dx = B.x - A.x;
+      const span = A.distanceTo(B);
+      const lift = 0.7 + span * 0.16 + ((f.i * 37) % 11) * 0.03;
+      const reach = Math.max(1.2, Math.abs(dx) * 0.38);
+      const curve = new THREE.CubicBezierCurve3(A, new THREE.Vector3(A.x + reach * 0.5, A.y + lift, A.z), new THREE.Vector3(B.x - reach * 0.5, B.y + lift, B.z), B);
+      const seg = Math.max(24, Math.round(span * 4));
+      for (const [list, radius, radial] of [[sheaths, 0.085, 10], [cores, 0.04, 8]] as const) {
+        const g = new THREE.TubeGeometry(curve, seg, radius, radial, false);
+        const nv = g.attributes.position.count;
+        const uv = g.attributes.uv;
+        const aT = new Float32Array(nv), aId = new Float32Array(nv), aFalse = new Float32Array(nv), aInd = new Float32Array(nv);
+        for (let v = 0; v < nv; v++) { aT[v] = uv.getX(v); aId[v] = f.i; aFalse[v] = f.truth ? 0 : 1; aInd[v] = f.indirect ? 1 : 0; }
+        g.setAttribute("aT", new THREE.BufferAttribute(aT, 1));
+        g.setAttribute("aId", new THREE.BufferAttribute(aId, 1));
+        g.setAttribute("aFalse", new THREE.BufferAttribute(aFalse, 1));
+        g.setAttribute("aInd", new THREE.BufferAttribute(aInd, 1));
+        g.deleteAttribute("uv");
+        list.push(g);
+      }
+    }
+    return [mergeGeometries(sheaths)!, mergeGeometries(cores)!];
+  }
+
+  private buildLens() {
+    const R = 3.4;
+    const g = new THREE.Group();
+    const glass = new THREE.Mesh(
+      new THREE.SphereGeometry(1, 72, 36),
+      new THREE.MeshPhysicalMaterial({
+        color: "#ffffff", transmission: 1, thickness: 0.9, roughness: 0.03, ior: 1.5, clearcoat: 1,
+        iridescence: 1, iridescenceIOR: 1.3, iridescenceThicknessRange: [180, 820], envMapIntensity: 1.3,
+        attenuationColor: new THREE.Color("#dfe4ff"), attenuationDistance: 4,
+      }),
+    );
+    glass.scale.set(R, 0.16 * R, R);
+    glass.position.y = 4.6;
+    glass.castShadow = true;
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(R, 0.05, 16, 120), new THREE.MeshPhysicalMaterial({ color: "#d8dbe2", metalness: 1, roughness: 0.12 }));
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = 4.6;
+    const ring = new THREE.Mesh(new THREE.RingGeometry(R - 0.06, R, 128), new THREE.MeshBasicMaterial({ color: COLORS.cobalt, transparent: true, opacity: 0.55 }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.015;
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(R, R, 4.6, 96, 1, true),
+      new THREE.ShaderMaterial({ ...BEAM, uniforms: { uCol: { value: new THREE.Color(COLORS.cobalt) }, uOpacity: { value: 1 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
+    );
+    beam.position.y = 2.3;
+    (beam.material as THREE.ShaderMaterial).uniforms.uOpacity.value = 0.45;
+    g.add(glass, rim, ring, beam);
+    return g;
+  }
+
+  private buildStageLabels() {
+    const rows = this.d.estate.row_counts;
+    const names: Record<string, string> = { raw: "Raw", pii: "PII (synthetic)", stg: "Staging", mart: "Marts", ops: "Ops" };
+    for (const st of this.model.stages) {
+      const tables = [...this.model.slabs.values()].filter((s) => s.depth === st.depth);
+      const total = tables.reduce((a, s) => a + (rows[s.id] ?? 0), 0);
+      const el = document.createElement("div");
+      el.className = "hud-tag zone";
+      el.innerHTML = `<b></b><span></span>`;
+      el.querySelector("b")!.textContent = st.schemas.map((s) => names[s] ?? s).join(" · ");
+      el.querySelector("span")!.textContent = `${tables.length} table${tables.length > 1 ? "s" : ""}${total ? ` · ${total.toLocaleString("en")} rows` : ""}`;
+      this.overlay.appendChild(el);
+      this.labels.push({ el, at: new THREE.Vector3(st.x, 0, st.zMax + 1.3), show: (c) => c === "estate" || c === "registration" });
+    }
+    const f = this.model.files[0];
+    if (f) {
+      const el = document.createElement("div");
+      el.className = "hud-tag zone";
+      el.innerHTML = `<b>Source files</b><span>${this.model.files.length} Olist CSVs</span>`;
+      this.overlay.appendChild(el);
+      const zMax = Math.max(...this.model.files.map((x) => x.z));
+      this.labels.push({ el, at: new THREE.Vector3(f.x, 0, zMax + 1.6), show: (c) => c === "estate" });
+    }
+  }
+
+  // ------------------------------------------------------------------------------------------------ state
+
+  setChapter(c: Chapter) {
+    if (c === this.chapter) return;
+    const was = this.chapter;
+    this.chapter = c;
+    if (c === "cover") { this.lensWanted = true; this.source = "extracted-ol"; }
+    else if (c !== "registration") this.lensWanted = false;
+    if (c !== "xray" && c !== "facts") this.focus = null;
+    if (c === "estate") this.replay();
+    else this.replayT = -1;
+    if (c !== "blast") this.pii = null;
+    this.applySource(was === "estate" || was === "blast" || c === "registration");
+    this.pose(false);
+  }
+
+  /** Stop drawing while something opaque covers the whole stage. */
+  setPaused(p: boolean) {
+    if (p === this.paused) return;
+    this.paused = p;
+    if (!p) this.clock.getDelta();
+  }
+
+  setSource(s: Source) { this.source = s; this.applySource(false); }
+  setLens(on: boolean) { this.lensWanted = on; }
+  get lensEnabled() { return this.lensWanted; }
+
+  setFocus(id: string | null) {
+    this.focus = id && this.model.slabs.has(id) ? id : id ? this.dsOf(id) : null;
+    this.applySource(false);
+    this.pose(false);
+  }
+
+  setPII(p: Omit<PIIState, "carries"> & { carries: string[] } | null) {
+    if (!p) { this.pii = null; this.applySource(true); return; }
+    this.pii = { ...p, carries: new Set(p.carries) };
+    const n = this.model.fibres.length;
+    // hop distance from the seed column, through truth edges whose transformation carries the value
+    const adj = new Map<string, Fibre[]>();
+    for (const f of this.model.fibres) if (f.truth && !f.indirect && this.pii.carries.has(f.type ?? "")) adj.set(f.src, [...(adj.get(f.src) ?? []), f]);
+    const hop = new Map<string, number>([[p.seed, 0]]);
+    const q = [p.seed];
+    for (let i = 0; i < n * 4; i += 4) { this.tgt[i + 3] = -1; this.cur[i + 3] = -1; }
+    while (q.length) {
+      const u = q.shift()!;
+      for (const f of adj.get(u) ?? []) {
+        this.tgt[f.i * 4 + 3] = 1;
+        this.cur[f.i * 4 + 3] = 0;
+        this.dyeDelay[f.i] = 0.35 + hop.get(u)! * 0.75;
+        this.tgt[f.i * 4 + 2] = p.known.has(f.key) ? 1 : 0;
+        this.cur[f.i * 4 + 2] = this.tgt[f.i * 4 + 2];
+        if (!hop.has(f.dst)) { hop.set(f.dst, hop.get(u)! + 1); q.push(f.dst); }
+      }
+    }
+    for (const f of this.model.fibres) {
+      this.tgt[f.i * 4] = f.truth ? (this.tgt[f.i * 4 + 3] > 0 ? 1 : 0.35) : 0;
+      if (this.tgt[f.i * 4 + 3] < 0) this.tgt[f.i * 4 + 2] = 0;
+    }
+    this.ringInfo = [...p.targets.map((t) => ({ q: t, guarded: p.guarded.has(t) })), { q: p.seed, guarded: true }];
+    this.focus = null;
+    this.pose(false);
+  }
+
+  replay() {
+    const spans = this.d.estate.run.spans.filter((s) => s.start && s.end);
+    if (!spans.length) return;
+    const t0 = Math.min(...spans.map((s) => Date.parse(s.start!)));
+    const span = Math.max(1, Math.max(...spans.map((s) => Date.parse(s.end!))) - t0);
+    const TOTAL = 11; // seconds of replay; square-root time so seconds-long tasks are not lost beside the human approval wait
+    const at = (ms: number) => Math.sqrt(Math.max(0, ms - t0) / span) * TOTAL;
+    const tasks = this.d.estate.tasks;
+    const plan = spans.map((s) => ({ t0: at(Date.parse(s.start!)), t1: Math.max(at(Date.parse(s.end!)), at(Date.parse(s.start!)) + 0.35), task: s.task }));
+    const start: number[] = [], dur: number[] = [];
+    for (const f of this.model.fibres) {
+      let best: { t0: number; t1: number } | null = null;
+      spans.forEach((s, i) => {
+        const t = tasks.find((x) => s.task === x.id || s.task.startsWith(x.id + "."));
+        if (t && t.outputs.includes(f.dstDs) && (!best || plan[i].t0 < best.t0)) best = plan[i];
+      });
+      const b = best as { t0: number; t1: number } | null;
+      start[f.i] = b ? b.t0 : TOTAL;
+      dur[f.i] = b ? Math.max(0.6, b.t1 - b.t0) : 0.8;
+    }
+    this.replayPlan = { start, dur, spans: plan, total: TOTAL + 0.8 };
+    this.replayT = this.motion ? 0 : this.replayPlan.total;
+  }
+
+  private dsOf(q: string) {
+    const i = q.lastIndexOf(".");
+    return i > 0 ? q.slice(0, i) : q;
+  }
+
+  /** Recompute targets from chapter, source and focus. `refill` restarts the core sweep from empty. */
+  private applySource(refill: boolean) {
+    if (this.pii && this.chapter === "blast") return;
+    const fx = this.focus;
+    const order = (f: Fibre) => (this.model.slabs.get(f.srcDs)?.depth ?? 0) * 0.18 + ((f.i * 13) % 7) * 0.03;
+    for (const f of this.model.fibres) {
+      const o = f.i * 4;
+      const touches = !fx || f.srcDs === fx || f.dstDs === fx;
+      const c = captured(f, this.source);
+      this.tgt[o] = (f.truth || c ? 1 : 0) * (touches ? 1 : 0.18);
+      this.tgt[o + 1] = c && this.chapter !== "estate" ? 1 : 0;
+      this.tgt[o + 2] = fx && touches ? 0.6 : 0;
+      this.tgt[o + 3] = -1;
+      this.cur[o + 3] = -1;
+      if (refill) { this.cur[o + 1] = 0; this.delay[f.i] = order(f); }
+      else if (this.tgt[o + 1] > this.cur[o + 1]) this.delay[f.i] = order(f) * 0.6;
+    }
+    this.ringInfo = [];
+  }
+
+  private pose(snap: boolean) {
+    const [cx, cy, cz] = this.model.centre;
+    const S = this.model.size;
+    const C = new THREE.Vector3(cx, cy, cz);
+    const aspect = innerWidth / Math.max(1, innerHeight);
+    const far = Math.min(2.1, Math.max(1, 1.45 / aspect));
+    let pos: THREE.Vector3, tgt: THREE.Vector3;
+    const slab = (id: string | null) => (id ? this.model.slabs.get(id) : undefined);
+    switch (this.chapter) {
+      case "cover":
+        tgt = C.clone().add(new THREE.Vector3(-S * 0.16, -1.5, S * 0.02));
+        pos = tgt.clone().add(new THREE.Vector3(-S * 0.36, S * 0.6, S * 0.92).multiplyScalar(far));
+        break;
+      case "estate":
+        tgt = C.clone().add(new THREE.Vector3(S * 0.04, 0, 0));
+        pos = tgt.clone().add(new THREE.Vector3(-S * 0.62, S * 0.3, S * 0.6).multiplyScalar(far));
+        break;
+      case "registration":
+        tgt = C.clone().add(new THREE.Vector3(S * 0.12, 0, S * 0.03));
+        pos = tgt.clone().add(new THREE.Vector3(S * 0.05, S * 0.88, S * 0.52).multiplyScalar(far));
+        break;
+      case "xray":
+      case "facts": {
+        const s = slab(this.focus);
+        if (s) {
+          // the slab sits in the left third; the card covers the right
+          tgt = new THREE.Vector3(s.x + 4.2, s.y + 0.4, s.z + 1.2);
+          pos = tgt.clone().add(new THREE.Vector3(-6, 13, 17).multiplyScalar(far));
+        } else {
+          tgt = C.clone();
+          pos = C.clone().add(new THREE.Vector3(0, S * 0.9, S * 0.7));
+        }
+        break;
+      }
+      case "blast": {
+        const pts = (this.pii ? [this.pii.seed, ...this.pii.targets] : []).map((q) => this.model.port(q, "in")).filter(Boolean) as [number, number, number][];
+        if (pts.length) {
+          const m = pts.reduce((a, p) => [a[0] + p[0] / pts.length, 0, a[2] + p[2] / pts.length], [0, 0, 0]);
+          tgt = new THREE.Vector3(m[0] + 1, 0.6, m[2]);
+          pos = tgt.clone().add(new THREE.Vector3(-S * 0.22, S * 0.42, S * 0.4).multiplyScalar(far));
+        } else {
+          tgt = C.clone();
+          pos = C.clone().add(new THREE.Vector3(0, S * 0.8, S * 0.6));
+        }
+        break;
+      }
+      default:
+        tgt = C.clone().add(new THREE.Vector3(S * 0.1, 0, 0));
+        pos = tgt.clone().add(new THREE.Vector3(S * 0.55, S * 0.75, S * 0.85).multiplyScalar(far));
+    }
+    this.wantPos.copy(pos);
+    this.wantTgt.copy(tgt);
+    if (snap || !this.motion) { this.camPos.copy(pos); this.camTgt.copy(tgt); }
+  }
+
+  // ------------------------------------------------------------------------------------------------ input
+
+  private onMove = (e: PointerEvent) => {
+    if (e.pointerType === "touch" && e.target !== this.canvas) return;
+    this.pointer = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+    this.overCanvas = e.target === this.canvas;
+  };
+  private onLeave = () => { this.pointer = null; this.setHover(null); };
+  private onClick = () => { if (this.hovered) this.events.pick?.(this.hovered); };
+  private onVis = () => { this.visible = document.visibilityState === "visible"; };
+
+  private setHover(id: string | null) {
+    if (id === this.hovered) return;
+    this.hovered = id;
+    this.canvas.style.cursor = id ? "pointer" : "";
+    this.events.hover?.(id);
+    if (!this.pii && this.chapter !== "estate") {
+      for (const f of this.model.fibres) {
+        const touch = id && (f.srcDs === id || f.dstDs === id);
+        this.tgt[f.i * 4 + 2] = touch ? 0.9 : this.focus && (f.srcDs === this.focus || f.dstDs === this.focus) ? 0.6 : 0;
+      }
+    }
+  }
+
+  resize = () => {
+    const w = innerWidth, h = innerHeight;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.fov = w < 720 ? 38 : 30;
+    this.camera.updateProjectionMatrix();
+    this.pose(false);
+  };
+
+  // ------------------------------------------------------------------------------------------------ frame
+
+  private loop = () => {
+    if (this.disposed) return;
+    this.raf = requestAnimationFrame(this.loop);
+    if (!this.visible || this.paused) return;
+    const dt = Math.min(0.05, this.clock.getDelta());
+    this.time += dt;
+    this.step(dt);
+    this.renderer.render(this.scene, this.camera);
+    this.placeLabels();
+  };
+
+  private step(dt: number) {
+    const n = this.model.fibres.length;
+    // replay drives the core fill directly
+    if (this.replayT >= 0 && this.replayPlan) {
+      const p = this.replayPlan;
+      if (this.replayT < p.total) this.replayT += dt;
+      for (let i = 0; i < n; i++) this.cur[i * 4 + 1] = Math.min(1, Math.max(0, (this.replayT - p.start[i]) / p.dur[i]));
+      const active = p.spans.filter((s) => this.replayT >= s.t0 && this.replayT <= s.t1).pop();
+      this.events.replay?.(Math.min(1, this.replayT / p.total), active?.task ?? null);
+      this.core.uniforms.uMode.value = 1;
+    } else {
+      this.core.uniforms.uMode.value = this.pii ? 2 : 0;
+    }
+    for (let i = 0; i < n; i++) {
+      const o = i * 4;
+      this.cur[o] = damp(this.cur[o], this.tgt[o], 5, dt);
+      this.cur[o + 2] = damp(this.cur[o + 2], this.tgt[o + 2], 9, dt);
+      if (this.replayT < 0) {
+        if (this.delay[i] > 0) this.delay[i] -= dt;
+        else {
+          const g = this.tgt[o + 1];
+          const sp = (this.motion ? 1.25 : 100) * dt;
+          this.cur[o + 1] = g > this.cur[o + 1] ? Math.min(g, this.cur[o + 1] + sp) : Math.max(g, this.cur[o + 1] - sp * 1.6);
+        }
+      }
+      if (this.tgt[o + 3] >= 0) {
+        if (this.dyeDelay[i] > 0 && this.motion) this.dyeDelay[i] -= dt;
+        else this.cur[o + 3] = Math.min(1, this.cur[o + 3] + (this.motion ? 1.1 : 100) * dt);
+      }
+    }
+    this.state.needsUpdate = true;
+    const u = this.core.uniforms;
+    u.uTime.value = this.time;
+    u.uMode.value = this.core.uniforms.uMode.value;
+
+    // camera: eased flight plus a little parallax and, on the cover, a slow drift
+    const par = this.pointer && this.motion ? this.pointer : new THREE.Vector2();
+    const drift = this.chapter === "cover" && this.motion ? Math.sin(this.time * 0.12) * this.model.size * 0.04 : 0;
+    const want = this.wantPos.clone().add(new THREE.Vector3(par.x * 0.9 + drift, par.y * 0.5, 0));
+    const k = this.motion ? 2.1 : 50;
+    this.camPos.set(damp(this.camPos.x, want.x, k, dt), damp(this.camPos.y, want.y, k, dt), damp(this.camPos.z, want.z, k, dt));
+    this.camTgt.set(damp(this.camTgt.x, this.wantTgt.x, k, dt), damp(this.camTgt.y, this.wantTgt.y, k, dt), damp(this.camTgt.z, this.wantTgt.z, k, dt));
+    this.camera.position.copy(this.camPos);
+    this.camera.lookAt(this.camTgt);
+
+    // pointer: lens target on the fibre plane, and slab hover
+    let onPlane: THREE.Vector3 | null = null;
+    if (this.pointer) {
+      this.ray.setFromCamera(this.pointer, this.camera);
+      const hit = this.overCanvas ? this.ray.intersectObjects(this.slabMeshes, false)[0] : undefined;
+      this.setHover(hit ? (hit.object.userData.id as string) : null);
+      onPlane = new THREE.Vector3();
+      if (!this.ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.2), onPlane)) onPlane = null;
+    }
+    const [cx, , cz] = this.model.centre;
+    const S = this.model.size;
+    if (onPlane) this.lensGoal.set(onPlane.x, 0, onPlane.z);
+    else if (this.motion) this.lensGoal.set(cx + Math.sin(this.time * 0.23) * S * 0.28, 0, cz + Math.sin(this.time * 0.31) * S * 0.18);
+    this.lensPos.x = damp(this.lensPos.x, this.lensGoal.x, 6, dt);
+    this.lensPos.z = damp(this.lensPos.z, this.lensGoal.z, 6, dt);
+    this.lensOn = damp(this.lensOn, this.lensWanted ? 1 : 0, 6, dt);
+    this.lens.position.set(this.lensPos.x, 0, this.lensPos.z);
+    this.lens.scale.setScalar(Math.max(0.001, this.lensOn));
+    this.lens.visible = this.lensOn > 0.01;
+    this.sheath.uniforms.uLens.value.set(this.lensPos.x, this.lensPos.z, 3.4 * this.lensOn);
+    this.sheath.uniforms.uLensOn.value = this.lensOn;
+    this.dim = damp(this.dim, ["agents", "interrogation", "survey", "method"].includes(this.chapter) ? 0.55 : 1, 3, dt);
+    this.sheath.uniforms.uDim.value = this.dim;
+
+    // guard rings around the columns personal data reaches
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
+    this.rings.count = this.ringInfo.length;
+    this.ringInfo.forEach((r, i) => {
+      const p = this.model.port(r.q, "in");
+      if (!p) return;
+      const s = r.guarded ? 1 : 1 + 0.25 * Math.sin(this.time * 6) * (this.motion ? 1 : 0);
+      m.compose(new THREE.Vector3(p[0], p[1] + 0.06, p[2]), q, new THREE.Vector3(s, s, s));
+      this.rings.setMatrixAt(i, m);
+      this.rings.setColorAt(i, new THREE.Color(r.guarded ? COLORS.cobalt : COLORS.orange));
+    });
+    this.rings.instanceMatrix.needsUpdate = true;
+    if (this.rings.instanceColor) this.rings.instanceColor.needsUpdate = true;
+  }
+
+  private placeLabels() {
+    const w = innerWidth, h = innerHeight;
+    const v = new THREE.Vector3();
+    for (const l of this.labels) {
+      const show = l.show(this.chapter);
+      v.copy(l.at).project(this.camera);
+      const on = show && v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05;
+      l.el.style.opacity = on ? "1" : "0";
+      if (on) l.el.style.transform = `translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px)`;
+    }
+    const s = this.hovered ? this.model.slabs.get(this.hovered) : null;
+    if (s) {
+      v.set(s.x, s.y + 0.3, s.z - s.d / 2).project(this.camera);
+      this.hoverLabel.style.opacity = "1";
+      this.hoverLabel.style.transform = `translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px)`;
+      const rows = this.d.estate.row_counts[s.id];
+      this.hoverLabel.innerHTML = "<b></b><span></span>";
+      this.hoverLabel.querySelector("b")!.textContent = s.id;
+      this.hoverLabel.querySelector("span")!.textContent = `${s.cols.length} columns${rows != null ? ` · ${rows.toLocaleString("en")} rows` : ""}`;
+    } else this.hoverLabel.style.opacity = "0";
+  }
+
+  dispose() {
+    this.disposed = true;
+    cancelAnimationFrame(this.raf);
+    removeEventListener("pointermove", this.onMove);
+    document.documentElement.removeEventListener("pointerleave", this.onLeave);
+    this.canvas.removeEventListener("click", this.onClick);
+    removeEventListener("resize", this.resize);
+    document.removeEventListener("visibilitychange", this.onVis);
+    this.renderer.dispose();
+    this.overlay.innerHTML = "";
+  }
+}
