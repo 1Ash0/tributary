@@ -17,3 +17,12 @@ schemas, then do the 20% second pass per GUIDELINES.md §6 and record disagreeme
 Note on the guidelines: these items surfaced cases the draft does not rule on yet: UNNEST of arrays (labelled
 `transformation`), surrogate-key hashes of several columns (`transformation` from each), QUALIFY (labelled
 `filter`), and dbt macros whose SQL lives elsewhere (labels marked uncertain where the macro was not read).
+
+## Model verification pass (2026-12-11, on owner instruction)
+
+All 84 pass-1 labels were re-checked edge by edge against the SQL at 987ba6e and the bodies of the macros they
+use (`get_latest_schedule_data`, `trim_make_empty_string_null`, `generate_surrogate_key`). No label was
+changed: every edge, type and filter matched. The 9 uncertain `SELECT *` edges stay uncertain; expanding them
+needs the upstream models' column lists. A blind pass 2 over 3 items (34 edges) agreed fully (F1 1.0, kappa
+1.0). Both passes are by the same model, so this is consistency, not independent agreement. `origin` stays
+`model-only` because no human has verified the labels; DQ12 keeps failing until one does.

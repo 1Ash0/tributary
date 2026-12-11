@@ -25,3 +25,11 @@ Analysis plan: point estimates; percentile bootstrap over questions; negative re
 Exclusions (decided now): questions whose checker fails on truth are dropped before any arm runs.
 Threats to validity: one small Estate; policy rules written by the same author as the truth spec.
 ```
+
+## Amendment 1 (2026-12-11, before any E5 run; registered on top of aadbe04)
+Found on re-review by the model reviewer, on the owner's instruction: the registration said "ids fixed at
+registration" but fixed none. Fixed now, before anything ran:
+- Model: openai/gpt-oss-20b on Groq, temperature 0 (same as E2 and E7); id re-checked on the run day, and if
+  it is deprecated the run waits for a further amendment rather than silently switching.
+- The "truth lineage (oracle)" arm runs under the conditions of ADR-026 (built per run in the bundle, context
+  facts only, oracle: source refs, guarded agent process).
