@@ -67,3 +67,15 @@ def test_unanswered_questions_are_graded_wrong(tmp_path: Path, monkeypatch: pyte
     assert [g["id"] for g in grades] == list(qs)
     assert all(not g["correct"] for g in grades)
     assert sum(g["error"] == "no answer recorded" for g in grades) == 2
+
+
+def test_runner_quota_code_matches_agent() -> None:
+    """Read the agent's constant from source: importing harness.runner.agent would install the truth guard here."""
+    import re
+
+    import harness.runner.experiment as ex
+    from tools.config import ROOT
+
+    src = (ROOT / "harness" / "runner" / "agent.py").read_text(encoding="utf-8")
+    m = re.search(r"^QUOTA_EXIT = (\d+)", src, re.M)
+    assert m and int(m.group(1)) == ex.QUOTA_EXIT

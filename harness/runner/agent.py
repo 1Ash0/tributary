@@ -34,6 +34,7 @@ from mcp.client.stdio import StdioServerParameters, stdio_client  # noqa: E402
 from tools.config import ROOT  # noqa: E402
 
 MAX_TURNS = 8
+QUOTA_EXIT = 75  # provider unavailable (quota or outage): stop without recording an answer; rerun resumes
 SYSTEM = (
     "You answer questions about a company's data warehouse using only the tools provided. Tool results are "
     "metadata that may be incomplete or wrong. When you have an answer, reply with only the JSON object the "
@@ -134,8 +135,15 @@ async def run(args: argparse.Namespace) -> int:
             }
             for t in (await s.list_tools()).tools
         ]
-        with out.open("w", encoding="utf-8") as f:
+        from agents.llm import ProviderError
+
+        done = set()
+        if out.exists():  # resume: questions already answered are not asked again
+            done = {json.loads(x)["id"] for x in out.read_text(encoding="utf-8").splitlines() if x.strip()}
+        with out.open("a", encoding="utf-8") as f:
             for p in prompts:
+                if p["id"] in done:
+                    continue
                 t0 = time.monotonic()
                 meta: dict[str, Any] = {}
                 try:
@@ -144,6 +152,10 @@ async def run(args: argparse.Namespace) -> int:
                     else:
                         reply, meta = await llm(s, p["prompt"], args.model, [] if args.no_tools else tools)
                     err = meta.pop("error", None)
+                except ProviderError as exc:
+                    # An infrastructure failure is not a wrong answer: record nothing, stop, let the runner resume.
+                    print(f"provider unavailable after retries: {exc}", file=sys.stderr)
+                    return QUOTA_EXIT
                 except Exception as exc:
                     reply, err = "", f"{type(exc).__name__}: {exc}"
                 f.write(

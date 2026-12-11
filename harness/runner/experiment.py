@@ -45,6 +45,15 @@ def arm_lakehouse(arm: dict[str, Any], work: Path, seed: int) -> tuple[Path, lis
     kind = arm.get("lakehouse", "default")
     if kind == "default" and not arm.get("faults"):
         return ROOT / "datasets" / "lakehouse", []
+    ready = work / f"lakehouse_{arm['name']}.ready.json"
+    if ready.exists():  # resumed bundle: reuse the arm's lakehouse exactly as first built
+        return work / f"lakehouse_{arm['name']}", json.loads(ready.read_text(encoding="utf-8"))
+    root, log = _build_arm_lakehouse(arm, kind, work, seed)
+    ready.write_text(json.dumps(log), encoding="utf-8")
+    return root, log
+
+
+def _build_arm_lakehouse(arm: dict[str, Any], kind: str, work: Path, seed: int) -> tuple[Path, list[dict[str, Any]]]:
     if kind == "oracle":
         from harness.oracle import build_oracle
 
@@ -59,6 +68,13 @@ def arm_lakehouse(arm: dict[str, Any], work: Path, seed: int) -> tuple[Path, lis
         write_log(work / f"faults_{arm['name']}_{f['recipe']}.json", inj, {"seed": seed, **f})
         log += [{"recipe": i.recipe, "target": i.target, "detail": i.detail} for i in inj]
     return root, log
+
+
+QUOTA_EXIT = 75  # = harness.runner.agent.QUOTA_EXIT (not imported: that module installs the truth guard)
+
+
+class ProviderPaused(RuntimeError):
+    pass
 
 
 def run_arm(arm: dict[str, Any], prompts: Path, work: Path, seed: int, repeat: int) -> Path:
@@ -89,7 +105,11 @@ def run_arm(arm: dict[str, Any], prompts: Path, work: Path, seed: int, repeat: i
         if arm["agent"] != "llm":
             raise ValueError("no_context applies to the llm agent only")
         cmd.append("--no-tools")
-    subprocess.run(cmd, cwd=ROOT, check=True)
+    rc = subprocess.run(cmd, cwd=ROOT, check=False).returncode
+    if rc == QUOTA_EXIT:
+        raise ProviderPaused(f"{arm['name']} r{repeat}: provider unavailable (quota or outage)")
+    if rc:
+        raise RuntimeError(f"agent for {arm['name']} r{repeat} exited {rc}")
     return out
 
 
@@ -126,6 +146,7 @@ def summarise(grades: list[dict[str, Any]]) -> dict[str, Any]:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("config")
+    ap.add_argument("--resume", type=Path, help="bundle directory of an interrupted run (same commit and config)")
     args = ap.parse_args(argv)
     cfg = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
     for problem in (preregistration_problem(ROOT / cfg["prereg"]), audit_problem()):
@@ -134,15 +155,31 @@ def main(argv: list[str] | None = None) -> int:
             return 2
     manifest = json.loads(qb.MANIFEST.read_text(encoding="utf-8"))
     questions = {q.id: q for q in qb.load()}
-    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    work = ROOT / "results" / "bundles" / f"{cfg['experiment']}_{stamp}_{git('rev-parse', '--short', 'HEAD')}"
-    work.mkdir(parents=True)
+    state = git_state(require=True)
+    started = {"commit": state["commit"], "dirty": state["dirty"], "config": cfg}
+    if args.resume:
+        work = args.resume
+        first = json.loads((work / "started.json").read_text(encoding="utf-8"))
+        if {k: first[k] for k in ("commit", "dirty", "config")} != started:
+            print(f"{cfg['experiment']}: REFUSED: resume needs the same commit, clean state and config", file=sys.stderr)
+            return 2
+    else:
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+        work = ROOT / "results" / "bundles" / f"{cfg['experiment']}_{stamp}_{git('rev-parse', '--short', 'HEAD')}"
+        work.mkdir(parents=True)
+        (work / "started.json").write_text(json.dumps(started | {"at": stamp}, indent=1), encoding="utf-8")
     arms: dict[str, Any] = {}
     per_q: dict[str, dict[str, float]] = {}
     for arm in cfg["arms"]:
         grades = []
         for rep in range(int(cfg.get("repeats", 1))):
-            g = grade_file(run_arm(arm, qb.PROMPTS, work, int(cfg["seed"]), rep), questions, manifest)
+            try:
+                answers = run_arm(arm, qb.PROMPTS, work, int(cfg["seed"]), rep)
+            except ProviderPaused as exc:
+                print(f"{cfg['experiment']}: PAUSED: {exc}. Nothing was graded. Resume later with:", file=sys.stderr)
+                print(f"  python -m harness.runner.experiment {args.config} --resume {work}", file=sys.stderr)
+                return 3
+            g = grade_file(answers, questions, manifest)
             (work / f"grades_{arm['name']}_r{rep}.jsonl").write_text(
                 "".join(json.dumps(x) + "\n" for x in g), encoding="utf-8"
             )
