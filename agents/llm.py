@@ -101,6 +101,7 @@ class GroqProvider:
 
 
 RETRIES = 4
+RATE_WAIT_MAX_S = 900.0  # per-minute limits: keep waiting this long before giving up on one request
 
 
 def _retry_wait(r: httpx.Response | None, attempt: int) -> float:
@@ -123,7 +124,26 @@ def _post(p: GroqProvider, body: dict[str, Any], attempt: int) -> tuple[httpx.Re
     except httpx.TransportError as exc:
         time.sleep(_retry_wait(None, attempt))
         return None, f"network: {type(exc).__name__}"
-    if r.status_code == 429 or r.status_code >= 500:
+    if r.status_code == 429:
+        if r.headers.get("x-ratelimit-remaining-requests") == "0":
+            raise ProviderError("groq daily request quota exhausted for this key")
+        # A per-minute token or request cap resets within seconds: wait it out without spending an attempt,
+        # up to RATE_WAIT_MAX_S in total, so parallel arms sharing a key slow down instead of failing.
+        waited = 0.0
+        while r.status_code == 429 and waited < RATE_WAIT_MAX_S:
+            if r.headers.get("x-ratelimit-remaining-requests") == "0":
+                raise ProviderError("groq daily request quota exhausted for this key")
+            pause = _retry_wait(r, attempt)
+            time.sleep(pause)
+            waited += pause
+            p._last = time.monotonic()
+            try:
+                r = httpx.post(GROQ_URL, json=body, timeout=p.timeout_s, headers={"Authorization": f"Bearer {p.api_key}"})
+            except httpx.TransportError as exc:
+                return None, f"network: {type(exc).__name__}"
+        if r.status_code == 429:
+            return None, f"HTTP 429 after {waited:.0f}s of rate-limit waits"
+    if r.status_code >= 500:
         time.sleep(_retry_wait(r, attempt))
         return None, f"HTTP {r.status_code}"
     if r.status_code != 200:

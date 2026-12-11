@@ -83,3 +83,30 @@ def test_groq_retries_network_errors_and_odd_retry_after(monkeypatch: pytest.Mon
     p = llm.GroqProvider(api_key="test", model="m")
     msg = llm.chat_tools(p, [{"role": "user", "content": "hi"}], [])
     assert calls["n"] == 3 and msg["_request_id"] == "r1"
+
+
+def test_groq_daily_quota_stops_at_once_but_minute_cap_waits(monkeypatch: pytest.MonkeyPatch) -> None:
+    import httpx
+
+    from agents import llm
+
+    req = httpx.Request("POST", llm.GROQ_URL)
+    calls = {"n": 0}
+
+    def minute_cap_then_ok(*a: object, **k: object) -> httpx.Response:
+        calls["n"] += 1
+        if calls["n"] <= 6:  # more 429s than RETRIES: must not be spent as attempts
+            return httpx.Response(429, headers={"retry-after": "3", "x-ratelimit-remaining-requests": "500"}, request=req)
+        return httpx.Response(200, json={"id": "r", "choices": [{"message": {"content": "{}"}}]}, request=req)
+
+    monkeypatch.setattr(httpx, "post", minute_cap_then_ok)
+    monkeypatch.setattr("agents.llm.time.sleep", lambda s: None)
+    p = llm.GroqProvider(api_key="test", model="m")
+    assert llm.chat_tools(p, [{"role": "user", "content": "hi"}], [])["_request_id"] == "r"
+
+    def daily_out(*a: object, **k: object) -> httpx.Response:
+        return httpx.Response(429, headers={"x-ratelimit-remaining-requests": "0"}, request=req)
+
+    monkeypatch.setattr(httpx, "post", daily_out)
+    with pytest.raises(llm.ProviderError, match="daily"):
+        llm.chat_tools(p, [{"role": "user", "content": "hi"}], [])
