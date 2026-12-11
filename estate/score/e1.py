@@ -32,6 +32,7 @@ from typing import Any
 import yaml
 
 from estate.generator.manifest import build_manifest
+from harness.stats import percentile_interval
 from tools.config import ROOT, git_state
 
 PREREG = ROOT / "docs" / "experiments" / "E1_lineage_accuracy.md"
@@ -186,6 +187,8 @@ def bootstrap_f1(per_task: dict[str, Any], level: str, n: int, seed: int) -> tup
     """95% percentile CI for micro F1, resampling tasks with replacement."""
     rng = random.Random(seed)
     ids = sorted(per_task)
+    if not ids:
+        return None, None
     vals = []
     for _ in range(n):
         c = Counts()
@@ -197,7 +200,7 @@ def bootstrap_f1(per_task: dict[str, Any], level: str, n: int, seed: int) -> tup
     if not vals:
         return None, None
     vals.sort()
-    return vals[int(0.025 * len(vals))], vals[min(len(vals) - 1, int(0.975 * len(vals)))]
+    return percentile_interval(vals)
 
 
 # --------------------------------------------------------------------------- prereg gate and CLI

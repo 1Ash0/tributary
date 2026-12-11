@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import os
-from datetime import datetime
+from datetime import UTC, datetime
 
 from airflow.sdk import Asset
 
-START = datetime(2026, 1, 1)
+START = datetime(2026, 1, 1, tzinfo=UTC)
 DSN = os.environ["ESTATE_DSN"]  # libpq form, set in docker-compose.yml
 SQLALCHEMY_URL = os.environ["ESTATE_SQLALCHEMY_URL"]
 DBT = "/home/airflow/dbt-venv/bin/dbt"

@@ -9,6 +9,12 @@ from collections.abc import Sequence
 SEED, RESAMPLES = 20261211, 2000
 
 
+def percentile_interval(sorted_vals: Sequence[float]) -> tuple[float, float]:
+    """The 2.5th and 97.5th percentiles of already-sorted bootstrap statistics (one convention for every CI)."""
+    n = len(sorted_vals)
+    return sorted_vals[int(0.025 * n)], sorted_vals[max(0, int(0.975 * n) - 1)]
+
+
 def ci(values: Sequence[float], n: int = RESAMPLES, seed: int = SEED) -> tuple[float | None, float | None, float | None]:
     """(mean, low, high) of a 95% percentile bootstrap over the units in `values`."""
     if not values:
@@ -16,7 +22,8 @@ def ci(values: Sequence[float], n: int = RESAMPLES, seed: int = SEED) -> tuple[f
     rng = random.Random(seed)
     k = len(values)
     means = sorted(sum(values[rng.randrange(k)] for _ in range(k)) / k for _ in range(n))
-    return sum(values) / k, means[int(0.025 * n)], means[int(0.975 * n) - 1]
+    low, high = percentile_interval(means)
+    return sum(values) / k, low, high
 
 
 def paired_difference(
