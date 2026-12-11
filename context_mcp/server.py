@@ -121,7 +121,9 @@ def main() -> None:
     trace.set_tracer_provider(provider)
     root = os.environ.get("TRIBUTARY_LAKEHOUSE")  # experiment arms point the server at their own lakehouse copy
     lh = Lakehouse.open(Path(root) if root else None)
-    svc = ContextService(lh, agent_dsn(admin), subject, tracer=provider.get_tracer("tributary.context_mcp"))
+    audit_root = os.environ.get("TRIBUTARY_AUDIT_LAKEHOUSE")  # experiment arms: audit rows stay in the bundle
+    audit = Lakehouse.open(Path(audit_root)) if audit_root else None
+    svc = ContextService(lh, agent_dsn(admin), subject, tracer=provider.get_tracer("tributary.context_mcp"), audit_lh=audit)
     build(svc).run("stdio")
 
 

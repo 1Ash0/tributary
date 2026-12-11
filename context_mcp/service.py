@@ -47,6 +47,12 @@ class ContextService:
     rules: list[dict[str, Any]] = field(default_factory=load_policy)
     tracer: Tracer = field(default_factory=lambda: trace.get_tracer("tributary.context_mcp"))
     _schema: dict[str, dict[str, str]] | None = None
+    audit_lh: Lakehouse | None = None  # where audit rows, run events and observations go (default: lh)
+
+    @property
+    def sink(self) -> Lakehouse:
+        """Writes go here. Experiment arms use a per-arm sink so runs never change the lakehouse agents read."""
+        return self.audit_lh or self.lh
 
     # ------------------------------------------------------------------ plumbing
 
@@ -85,7 +91,7 @@ class ContextService:
 
     def audit(self, tool: str, decisions: dict[str, Decision], trace_id: str, span_id: str, run_id: str) -> None:
         ts = datetime.now(UTC)
-        self.lh.append(
+        self.sink.append(
             "access_log",
             [
                 {
@@ -118,7 +124,7 @@ class ContextService:
         }
         text = dumps(event)
         digest = stable_id(text)
-        self.lh.append(
+        self.sink.append(
             "raw_events",
             [
                 {
@@ -134,7 +140,7 @@ class ContextService:
             ],
         )
         if state == "COMPLETE" and resources:
-            self.lh.append_facts(
+            self.sink.append_facts(
                 edges=[
                     {
                         "src_id": r,
@@ -236,7 +242,7 @@ class ContextService:
         def run() -> str:
             ts = datetime.now(UTC)
             obs_id = stable_id(self.subject.id, entity, kind, text, ts.isoformat())
-            self.lh.append(
+            self.sink.append(
                 "observations",
                 [
                     {

@@ -121,3 +121,12 @@ def test_readonly_sql_rejects_non_select_statements() -> None:
     ]:
         with pytest.raises(ValueError, match="exactly one SELECT"):
             svc.run_readonly_sql(q)
+
+
+def test_audit_rows_go_to_the_audit_lakehouse_not_the_one_agents_read(tmp_path: Path) -> None:
+    from context_mcp.service import ContextService
+
+    lh = Lakehouse.open(tmp_path / "read")
+    audit = Lakehouse.open(tmp_path / "audit")
+    svc = ContextService(lh, "postgresql://unused", Subject("a1", "analyst", frozenset()), audit_lh=audit)
+    assert svc.sink is audit

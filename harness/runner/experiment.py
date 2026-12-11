@@ -95,6 +95,8 @@ def run_arm(arm: dict[str, Any], prompts: Path, work: Path, seed: int, repeat: i
         arm["agent"],
         "--lakehouse",
         str(root),
+        "--audit-lakehouse",  # audit rows go to the bundle: the lakehouse agents read never grows during a run
+        str(work / f"audit_{arm['name']}_r{repeat}"),
         "--prompts",
         str(prompts),
         "--out",

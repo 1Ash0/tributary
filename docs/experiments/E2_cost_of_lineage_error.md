@@ -40,3 +40,7 @@ grading and are not used.
 Also abandoned before any grading, for the same reason (the code changed under them): E2_20261211T143531Z_df4d6ba,
 whose parallel context servers crashed at start-up setting up the agent_ro role at the same time (fixed by an
 advisory lock in harness/isolation/guard.py). Its answers are not used.
+Also abandoned before any grading: E2_20261211T164043Z_61705c7. Every arm's context server appended its audit rows
+to the lakehouse it was reading, so parallel arms fought over the same Iceberg tables (commit retries, hundreds of
+snapshots) and slowed to a few questions an hour. From the next run, audit rows go to a per-arm lakehouse inside
+the bundle (audit_<arm>_r<repeat>); the lakehouse an agent reads no longer changes during a run.

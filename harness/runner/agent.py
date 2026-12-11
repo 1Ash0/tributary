@@ -127,6 +127,7 @@ async def run(args: argparse.Namespace) -> int:
         "TRIBUTARY_AGENT_ROLE": args.role,
         "TRIBUTARY_AGENT_CLEARANCES": args.clearances,
         "TRIBUTARY_LAKEHOUSE": str(Path(args.lakehouse).resolve()),
+        **({"TRIBUTARY_AUDIT_LAKEHOUSE": str(Path(args.audit_lakehouse).resolve())} if args.audit_lakehouse else {}),
         "PYTHONPATH": str(ROOT),
     }
     params = StdioServerParameters(command=sys.executable, args=["-m", "context_mcp.server"], env=env, cwd=ROOT)
@@ -180,6 +181,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--agent", choices=["baseline", "llm"], required=True)
     ap.add_argument("--model")
     ap.add_argument("--lakehouse", required=True)
+    ap.add_argument("--audit-lakehouse", help="where the context server writes audit rows (default: --lakehouse)")
     ap.add_argument("--prompts", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--agent-id", required=True)
