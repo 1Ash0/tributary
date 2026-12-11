@@ -132,6 +132,7 @@ function Shell({ d }: { d: All }) {
   const next = CHAPTERS[idx + 1];
   return (
     <>
+      <a className="skip" href="#scoreboard">Skip to the evidence</a>
       <nav className="nav" aria-label="Chapters">
         <a className="brand" href="#cover" onClick={(e) => { e.preventDefault(); scrollTo({ top: 0 }); }}><i /><span>Tributary</span></a>
         <ol>

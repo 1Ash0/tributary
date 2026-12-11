@@ -86,6 +86,13 @@ export class EstateScene {
   private mid!: Float32Array; // fibre midpoints (x, z) for the lens readout
   private lensTag!: HTMLElement;
   private lensTick = 0;
+  private fpts!: Float32Array; // 11 sample points per fibre, for screen-space hover picking
+  private hoverFibre = -1;
+  private fibreTag!: HTMLElement;
+  private pickTick = 0;
+  private dpr = 1;
+  private perf = { frames: 0, sum: 0 }; // adaptive quality: step resolution down if frames run slow
+  private pointerPx = new THREE.Vector2();
   private hemi!: THREE.HemisphereLight;
   private floorMat!: THREE.ShadowMaterial;
   private mats = new Map<string, THREE.MeshPhysicalMaterial>();
@@ -96,7 +103,8 @@ export class EstateScene {
     this.motion = !matchMedia("(prefers-reduced-motion: reduce)").matches;
     this.model = buildModel(d);
     const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" }));
-    r.setPixelRatio(Math.min(devicePixelRatio, 1.8));
+    this.dpr = Math.min(devicePixelRatio, innerWidth < 720 ? 1.5 : 1.8);
+    r.setPixelRatio(this.dpr);
     r.toneMapping = THREE.ACESFilmicToneMapping;
     r.toneMappingExposure = 1.05;
     r.shadowMap.enabled = true;
@@ -175,6 +183,9 @@ export class EstateScene {
     this.lensTag.className = "hud-tag lens";
     this.lensTag.innerHTML = "<span class=\"lt\">Inside the lens</span><b></b><span class=\"lb\"></span>";
     overlay.appendChild(this.lensTag);
+    this.fibreTag = document.createElement("div");
+    this.fibreTag.className = "hud-tag fibre";
+    overlay.appendChild(this.fibreTag);
     this.hoverLabel = document.createElement("div");
     this.hoverLabel.className = "hud-tag hover";
     overlay.appendChild(this.hoverLabel);
@@ -249,6 +260,7 @@ export class EstateScene {
     const sheaths: THREE.BufferGeometry[] = [];
     const cores: THREE.BufferGeometry[] = [];
     this.mid = new Float32Array(this.model.fibres.length * 2);
+    this.fpts = new Float32Array(this.model.fibres.length * 33);
     for (const f of this.model.fibres) {
       const a = this.model.port(f.src, "out")!, b = this.model.port(f.dst, "in")!;
       const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b);
@@ -258,6 +270,7 @@ export class EstateScene {
       const reach = Math.max(1.2, Math.abs(dx) * 0.38);
       const curve = new THREE.CubicBezierCurve3(A, new THREE.Vector3(A.x + reach * 0.5, A.y + lift, A.z), new THREE.Vector3(B.x - reach * 0.5, B.y + lift, B.z), B);
       const seg = Math.max(24, Math.round(span * 4));
+      curve.getPoints(10).forEach((q, j) => { this.fpts.set([q.x, q.y, q.z], f.i * 33 + j * 3); });
       const mp = curve.getPoint(0.5);
       this.mid[f.i * 2] = mp.x;
       this.mid[f.i * 2 + 1] = mp.z;
@@ -504,7 +517,7 @@ export class EstateScene {
     }
     switch (this.chapter) {
       case "cover":
-        tgt = C.clone().add(new THREE.Vector3(-S * 0.16, -1.5, S * 0.02));
+        tgt = C.clone().add(new THREE.Vector3(-S * 0.16, innerWidth < 720 ? -S * 0.5 : -1.5, S * 0.02));
         pos = tgt.clone().add(new THREE.Vector3(-S * 0.36, S * 0.6, S * 0.92).multiplyScalar(far));
         break;
       case "estate":
@@ -554,10 +567,52 @@ export class EstateScene {
   private onMove = (e: PointerEvent) => {
     if (e.pointerType === "touch" && e.target !== this.canvas) return;
     this.pointer = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+    this.pointerPx.set(e.clientX, e.clientY);
     this.overCanvas = e.target === this.canvas;
   };
-  private onLeave = () => { this.pointer = null; this.setHover(null); };
-  private onClick = () => { if (this.hovered) this.events.pick?.(this.hovered); };
+  private onLeave = () => { this.pointer = null; this.setHover(null); this.setHoverFibre(-1); };
+  private onClick = () => {
+    if (this.hovered) this.events.pick?.(this.hovered);
+    else if (this.hoverFibre >= 0) this.events.pick?.(this.model.fibres[this.hoverFibre].dstDs);
+  };
+
+  /** Nearest visible fibre to the pointer in screen space (cheap: 11 projected points per fibre). */
+  private pickFibre() {
+    if (!this.pointer || !this.overCanvas || this.hovered || (this.pii && this.chapter === "blast") || this.replayT >= 0) return -1;
+    const w = innerWidth, h = innerHeight, v = new THREE.Vector3();
+    let best = -1, bd = 12 * 12;
+    for (const f of this.model.fibres) {
+      const o = f.i * 4;
+      if (this.cur[o] < 0.3 || (!f.truth && this.cur[o + 1] < 0.5)) continue;
+      for (let j = 0; j < 11; j++) {
+        v.fromArray(this.fpts, f.i * 33 + j * 3).project(this.camera);
+        const dx = ((v.x + 1) / 2) * w - this.pointerPx.x, dy = ((1 - v.y) / 2) * h - this.pointerPx.y;
+        const dd = dx * dx + dy * dy;
+        if (dd < bd) { bd = dd; best = f.i; }
+      }
+    }
+    return best;
+  }
+
+  private setHoverFibre(i: number) {
+    if (i === this.hoverFibre) return;
+    const prev = this.hoverFibre;
+    this.hoverFibre = i;
+    if (prev >= 0) this.tgt[prev * 4 + 2] = 0;
+    if (i >= 0) this.tgt[i * 4 + 2] = 1;
+    this.canvas.style.cursor = i >= 0 || this.hovered ? "pointer" : "";
+    if (i < 0) { this.fibreTag.style.opacity = "0"; return; }
+    const f = this.model.fibres[i];
+    const name = this.source === "extracted-ol" ? "OpenLineage" : this.source === "parsed-sql" ? "Parsed SQL" : "the catalog";
+    const c = captured(f, this.source);
+    const [verdict, cls] = !f.truth ? [`not a real flow: ${name} invented it`, "bad"] : c ? [`recorded by ${name}`, "ok"] : [`missed by ${name}`, "miss"];
+    this.fibreTag.className = `hud-tag fibre ${cls}`;
+    this.fibreTag.innerHTML = "<b></b><span class=\"arrow\"></span><span class=\"meta\"></span><em></em>";
+    this.fibreTag.querySelector("b")!.textContent = f.src;
+    this.fibreTag.querySelector(".arrow")!.textContent = `→ ${f.dst}`;
+    this.fibreTag.querySelector(".meta")!.textContent = `${f.indirect ? "filter or group-by (indirect)" : f.type ?? "flow"}`;
+    this.fibreTag.querySelector("em")!.textContent = verdict;
+  }
   private onVis = () => { this.visible = document.visibilityState === "visible"; };
 
   private setHover(id: string | null) {
@@ -571,6 +626,7 @@ export class EstateScene {
         const fx = this.inspect ?? this.focus;
         this.tgt[f.i * 4 + 2] = touch ? 0.9 : fx && (f.srcDs === fx || f.dstDs === fx) ? 0.6 : 0;
       }
+      if (this.hoverFibre >= 0) this.tgt[this.hoverFibre * 4 + 2] = 1;
     }
   }
 
@@ -589,12 +645,27 @@ export class EstateScene {
     if (this.disposed) return;
     this.raf = requestAnimationFrame(this.loop);
     if (!this.visible || this.paused) return;
-    const dt = Math.min(0.05, this.clock.getDelta());
+    const raw = this.clock.getDelta();
+    const dt = Math.min(0.05, raw);
+    this.adapt(raw);
     this.time += dt;
     this.step(dt);
     this.renderer.render(this.scene, this.camera);
     this.placeLabels();
   };
+
+  private adapt(raw: number) {
+    if (raw > 0.25 || this.dpr <= 1) return; // ignore stalls (tab switches) and stop at 1x
+    const p = this.perf;
+    p.frames++; p.sum += raw;
+    if (p.frames < 90) return;
+    if (p.sum / p.frames > 1 / 40) {
+      this.dpr = Math.max(1, this.dpr - 0.4);
+      this.renderer.setPixelRatio(this.dpr);
+      this.resize();
+    }
+    p.frames = 0; p.sum = 0;
+  }
 
   private step(dt: number) {
     const n = this.model.fibres.length;
@@ -647,6 +718,7 @@ export class EstateScene {
       this.ray.setFromCamera(this.pointer, this.camera);
       const hit = this.overCanvas ? this.ray.intersectObjects(this.slabMeshes, false)[0] : undefined;
       this.setHover(hit ? (hit.object.userData.id as string) : null);
+      if (this.pickTick++ % 3 === 0) this.setHoverFibre(this.pickFibre());
       onPlane = new THREE.Vector3();
       if (!this.ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.2), onPlane)) onPlane = null;
     }
@@ -717,6 +789,10 @@ export class EstateScene {
       const on = show && v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05;
       l.el.style.opacity = on ? "1" : "0";
       if (on) l.el.style.transform = `translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px)`;
+    }
+    if (this.hoverFibre >= 0) {
+      this.fibreTag.style.opacity = "1";
+      this.fibreTag.style.transform = `translate(${Math.min(this.pointerPx.x + 16, w - 340)}px, ${this.pointerPx.y + 18}px)`;
     }
     const s = this.hovered ? this.model.slabs.get(this.hovered) : null;
     if (s) {

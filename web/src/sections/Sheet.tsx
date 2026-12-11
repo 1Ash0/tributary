@@ -378,14 +378,22 @@ export function SurveySection({ d }: { d: All }) {
   const [res, setRes] = useState<{ name: string; r: SurveyResult } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  const run = (name: string, text: string) => {
-    setBusy(true); setErr(null);
+  const [base, setBase] = useState<SurveyResult | null>(null);
+  const survey = (text: string) => new Promise<{ ok: boolean; result?: SurveyResult; error?: string }>((done) => {
     const w = new Worker(new URL("../survey.worker.ts", import.meta.url), { type: "module" });
-    w.onmessage = (ev: MessageEvent<{ ok: boolean; result?: SurveyResult; error?: string }>) => {
-      setBusy(false); w.terminate();
-      if (ev.data.ok && ev.data.result) setRes({ name, r: ev.data.result }); else setErr(ev.data.error ?? "Could not read that file.");
-    };
+    w.onmessage = (ev: MessageEvent<{ ok: boolean; result?: SurveyResult; error?: string }>) => { w.terminate(); done(ev.data); };
     w.postMessage(text);
+  });
+  const run = async (name: string, text: string) => {
+    setBusy(true); setErr(null);
+    const out = await survey(text);
+    setBusy(false);
+    if (out.ok && out.result) setRes({ name, r: out.result }); else setErr(out.error ?? "Could not read that file.");
+    // the benchmark to compare against: the same survey over Tributary's own Airflow run
+    if (!base) {
+      const r = await fetch("./data/ol_sample.jsonl");
+      if (r.ok) { const b = await survey(await r.text()); if (b.ok && b.result) setBase(b.result); }
+    }
   };
   const onFile = async (f: File | undefined) => {
     if (!f) return;
@@ -431,6 +439,14 @@ export function SurveySection({ d }: { d: All }) {
               <h3>{res!.name}</h3>
               <div className="v">{Math.round((r.colsWithLineage / Math.max(1, r.schemaCols)) * 100)}%</div>
               <p>of output columns ({r.colsWithLineage} of {r.schemaCols}) carry any column lineage.</p>
+              {base && (
+                <div className="cmp" aria-label="Comparison">
+                  {[["This log", r, "var(--cobalt)"], ["Tributary's Airflow run", base, "var(--ink-3)"]].map(([n, x, c]) => {
+                    const v = (x as SurveyResult).colsWithLineage / Math.max(1, (x as SurveyResult).schemaCols);
+                    return <div key={n as string}><span>{n as string}</span><span className="track"><i style={{ width: `${v * 100}%`, background: c as string }} /></span><b>{Math.round(v * 100)}%</b></div>;
+                  })}
+                </div>
+              )}
               <table className="tbl"><tbody>
                 <tr><td>Events</td><td className="r">{r.events.toLocaleString("en")}{r.unparsed ? ` (+${r.unparsed} unreadable)` : ""}</td></tr>
                 <tr><td>Jobs</td><td className="r">{r.jobs}</td></tr>

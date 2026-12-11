@@ -48,6 +48,7 @@ export function Inspector({ d, id, column, onClose }: { d: All; id: string; colu
   const [src, setSrc] = useState<Src>("extracted-ol");
   const [sel, setSel] = useState<string | null>(column ?? null);
   const [dir, setDir] = useState<"down" | "up">("down");
+  const [copied, setCopied] = useState(false);
   const head = useRef<HTMLHeadingElement>(null);
   useEffect(() => { setSel(column ?? null); }, [id, column]);
   useEffect(() => { head.current?.focus(); }, [id]);
@@ -85,7 +86,10 @@ export function Inspector({ d, id, column, onClose }: { d: All; id: string; colu
     <aside className="inspector" role="dialog" aria-modal="false" aria-labelledby="ins-h">
       <div className="ins-top">
         <span className={`chip s-${ds.schema}`}>{SCHEMA_NAME[ds.schema] ?? ds.schema}</span>
-        <button className="x" onClick={onClose} aria-label="Close inspector">×</button>
+        <span style={{ display: "flex", gap: 6 }}>
+          <button className="btn ghost sm" onClick={() => { navigator.clipboard?.writeText(location.href).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1400); }); }}>{copied ? "Link copied" : "Copy link"}</button>
+          <button className="x" onClick={onClose} aria-label="Close inspector">×</button>
+        </span>
       </div>
       <h2 id="ins-h" ref={head} tabIndex={-1} className="id">{id}</h2>
       <p className="small" style={{ margin: "4px 0 16px" }}>
