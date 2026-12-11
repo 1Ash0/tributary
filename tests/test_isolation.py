@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+from pathlib import Path
 
 from estate.checks.harness_gates import AGENT_SIDE, FORBIDDEN_IMPORT, PROBE
 from harness.isolation.guard import agent_dsn
@@ -39,3 +40,18 @@ def test_agent_side_imports() -> None:
 
 def test_agent_dsn_swaps_user() -> None:
     assert agent_dsn("host=h port=1 dbname=estate user=estate") == "host=h port=1 dbname=estate user=agent_ro"
+
+
+def test_guard_blocks_link_and_rename_out_of_truth(tmp_path: Path) -> None:
+    code = (
+        "import os, sys; from harness.isolation.guard import install, TruthAccess; install()\n"
+        "src = os.path.join('truth', 'manifest.json')\n"
+        "for fn in (os.link, os.symlink, os.rename):\n"
+        "    try:\n"
+        "        fn(src, sys.argv[1]); print('LEAK', fn.__name__)\n"
+        "    except TruthAccess:\n"
+        "        pass\n"
+    )
+    r = subprocess.run([sys.executable, "-c", code, str(tmp_path / "x")], capture_output=True, text=True, cwd=ROOT)
+    assert r.returncode == 0, r.stderr
+    assert "LEAK" not in r.stdout

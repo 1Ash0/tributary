@@ -38,9 +38,30 @@ def _blocked(path: Any) -> bool:
     return p == TRUTH or TRUTH in p.parents
 
 
+# Every path argument is checked: os.link/os.symlink/os.rename would otherwise expose a truth file under another name.
+_EVENTS = frozenset(
+    {
+        "open",
+        "os.listdir",
+        "os.scandir",
+        "os.rename",
+        "os.link",
+        "os.symlink",
+        "os.remove",
+        "os.rmdir",
+        "os.chmod",
+        "shutil.copyfile",
+        "shutil.copytree",
+        "shutil.move",
+    }
+)
+
+
 def _hook(event: str, args: tuple[Any, ...]) -> None:
-    if event in ("open", "os.listdir", "os.scandir", "shutil.copyfile", "os.rename") and args and _blocked(args[0]):
-        raise TruthAccess(f"agent-side process may not access {args[0]} (rule 6)")
+    if event in _EVENTS:
+        for a in args:
+            if isinstance(a, (str, bytes, os.PathLike)) and _blocked(a):
+                raise TruthAccess(f"agent-side process may not access {a!r} (rule 6)")
 
 
 _installed = False

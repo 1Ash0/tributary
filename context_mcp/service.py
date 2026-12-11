@@ -205,6 +205,12 @@ class ContextService:
         if self._schema is None:
             self._schema = crawl_schema(self.dsn)
         try:
+            parsed = sqlglot.parse(query, read="postgres")
+        except Exception as exc:
+            raise ValueError(f"run_readonly_sql could not parse the query: {exc}") from exc
+        if len([t for t in parsed if t is not None]) != 1 or not isinstance(parsed[0], (exp.Select, exp.SetOperation)):
+            raise ValueError("run_readonly_sql accepts exactly one SELECT statement")
+        try:
             lin = analyze(query, "__query__", self._schema, catalog="estate")
         except (Unsupported, Exception) as exc:
             raise ValueError(f"run_readonly_sql accepts one SELECT statement: {exc}") from exc

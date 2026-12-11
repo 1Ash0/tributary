@@ -104,3 +104,20 @@ def test_pii_read_needs_clearance(setup: tuple[Lakehouse, InMemorySpanExporter, 
         analyst.guarded("run_readonly_sql", "read_data", ["mart.d.email"], lambda: None)
     cleared = svc(setup, Subject("b", "analyst", frozenset({"pii"})))
     assert cleared.guarded("run_readonly_sql", "read_data", ["mart.d.email"], lambda: "ok") == "ok"
+
+
+def test_readonly_sql_rejects_non_select_statements() -> None:
+    import pytest
+
+    from context_mcp.service import ContextService
+
+    svc = ContextService.__new__(ContextService)
+    svc._schema = {}
+    for q in [
+        "select 1; drop table x",
+        "insert into a select 1",
+        "with x as (select 1) delete from a",
+        "create table t as select 1",
+    ]:
+        with pytest.raises(ValueError, match="exactly one SELECT"):
+            svc.run_readonly_sql(q)
