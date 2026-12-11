@@ -69,7 +69,7 @@ def main() -> int:
         "parsed-sql": lineage(lh, "parsed-sql"),
         "extracted-ol": lineage(lh, "extracted-ol"),
     }
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:  # Windows keeps the catalog locked
         faulted = copy_lakehouse(ROOT / "datasets" / "lakehouse", Path(tmp) / "lh")
         injected = inject(faulted, RECIPE, N_FAULTS, FAULT_SEED)
         arms["parsed-sql+drop_edge"] = lineage(faulted, "parsed-sql")
