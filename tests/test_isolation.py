@@ -7,6 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from estate.checks.harness_gates import AGENT_SIDE, FORBIDDEN_IMPORT, PROBE
 from harness.isolation.guard import agent_dsn
 from tools.config import ROOT
@@ -55,3 +57,16 @@ def test_guard_blocks_link_and_rename_out_of_truth(tmp_path: Path) -> None:
     r = subprocess.run([sys.executable, "-c", code, str(tmp_path / "x")], capture_output=True, text=True, cwd=ROOT)
     assert r.returncode == 0, r.stderr
     assert "LEAK" not in r.stdout
+
+
+@pytest.mark.docker
+def test_agent_role_setup_survives_parallel_servers() -> None:
+    """Parallel context servers set up agent_ro at once; Postgres must not reject them (tuple concurrently updated)."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from harness.isolation.guard import ensure_agent_role
+    from tools.config import load_config, warehouse_dsn
+
+    dsn = warehouse_dsn(load_config())
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda _: ensure_agent_role(dsn), range(8)))

@@ -37,3 +37,6 @@ before any grading:
 - Arms run in parallel with one free-tier key each; the key name is recorded per arm in the bundle.
 Two earlier partial bundles (E2_20261211T135804Z_52676b6, E2_20261211T141133Z_a2ace4a) were stopped before any
 grading and are not used.
+Also abandoned before any grading, for the same reason (the code changed under them): E2_20261211T143531Z_df4d6ba,
+whose parallel context servers crashed at start-up setting up the agent_ro role at the same time (fixed by an
+advisory lock in harness/isolation/guard.py). Its answers are not used.

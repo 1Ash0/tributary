@@ -24,6 +24,7 @@ TRUTH = (ROOT / "truth").resolve()
 AGENT_ROLE = "agent_ro"
 SCHEMAS = ("raw", "stg", "mart", "pii", "ops")
 ENV_FLAG = "TRIBUTARY_AGENT_SIDE"
+ROLE_LOCK = 72_461_001  # advisory lock key for ensure_agent_role
 
 
 class TruthAccess(PermissionError):
@@ -85,11 +86,21 @@ def agent_dsn(dsn: str) -> str:
 def ensure_agent_role(admin_dsn: str) -> None:
     """Idempotent: create agent_ro (LOGIN, NOSUPERUSER) and grant SELECT on the Estate schemas only."""
     with psycopg.connect(admin_dsn, autocommit=True) as conn:
-        exists = conn.execute("select 1 from pg_roles where rolname = %s", (AGENT_ROLE,)).fetchone()
-        if not exists:
-            conn.execute(f"create role {AGENT_ROLE} login nosuperuser nocreatedb nocreaterole noinherit")
-        conn.execute(f"alter role {AGENT_ROLE} set default_transaction_read_only = on")
-        for s in SCHEMAS:
-            conn.execute(f"grant usage on schema {s} to {AGENT_ROLE}")
-            conn.execute(f"grant select on all tables in schema {s} to {AGENT_ROLE}")
-            conn.execute(f"alter default privileges in schema {s} grant select on tables to {AGENT_ROLE}")
+        # Parallel context servers run this at the same time; role and grant updates collide in Postgres
+        # ("tuple concurrently updated"), so serialise them with a session advisory lock.
+        conn.execute("select pg_advisory_lock(%s)", (ROLE_LOCK,))
+        try:
+            _ensure_agent_role(conn)
+        finally:
+            conn.execute("select pg_advisory_unlock(%s)", (ROLE_LOCK,))
+
+
+def _ensure_agent_role(conn: psycopg.Connection[Any]) -> None:
+    exists = conn.execute("select 1 from pg_roles where rolname = %s", (AGENT_ROLE,)).fetchone()
+    if not exists:
+        conn.execute(f"create role {AGENT_ROLE} login nosuperuser nocreatedb nocreaterole noinherit")
+    conn.execute(f"alter role {AGENT_ROLE} set default_transaction_read_only = on")
+    for s in SCHEMAS:
+        conn.execute(f"grant usage on schema {s} to {AGENT_ROLE}")
+        conn.execute(f"grant select on all tables in schema {s} to {AGENT_ROLE}")
+        conn.execute(f"alter default privileges in schema {s} grant select on tables to {AGENT_ROLE}")
