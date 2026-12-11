@@ -50,3 +50,10 @@ for up to 15 minutes per request instead of giving up after a few seconds; no gr
 Also abandoned before any grading: E2_20261211T173838Z_0d52673. Its LLM arms hung with no request reaching the
 provider for 40 minutes (a stuck network call that httpx's timeout does not cover). Each request now has a hard
 wall-clock limit (timeout + 30 s); a hung call is abandoned and retried. No grading rule changed.
+
+## Amendment (2026-12-12, before any answer is graded): agent reasoning effort
+gpt-oss spends about 2,000 hidden reasoning tokens per agent turn by default; on the free tier (8,000 tokens a
+minute per key) that throttled arms to a few questions an hour. Every LLM arm now runs with
+`reasoning_effort: low` and at most 2,048 completion tokens per turn (agents/llm.py GroqProvider), the same for
+all arms, so comparisons between arms are unaffected. A probe gave valid JSON answers in about 100 tokens.
+Abandoned before grading: E2_20261211T175454Z_3119935.

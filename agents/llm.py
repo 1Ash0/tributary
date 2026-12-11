@@ -74,6 +74,10 @@ class GroqProvider:
     name: str = "groq"
     min_interval_s: float = 2.1  # stays under 30 requests/min
     timeout_s: float = 60.0
+    # Agent turns (chat_tools) only. gpt-oss defaults to ~2k hidden reasoning tokens per turn, which with the
+    # free tier's 8k tokens/minute allows ~3 turns a minute per key; "low" uses ~100 and still answers in JSON.
+    reasoning_effort: str = "low"
+    max_completion_tokens: int = 2048
     _last: float = 0.0
 
     def complete_json(self, system: str, user: str, schema: dict[str, Any]) -> Reply:
@@ -192,7 +196,14 @@ def _post(p: GroqProvider, body: dict[str, Any], attempt: int) -> tuple[httpx.Re
 def chat_tools(p: GroqProvider, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> dict[str, Any]:
     """One chat turn with OpenAI-style tool definitions; returns the assistant message (may hold tool_calls)
     plus `_request_id` and `_usage`. Same spacing and retry rules as complete_json."""
-    body: dict[str, Any] = {"model": p.model, "temperature": 0, "messages": messages}
+    body: dict[str, Any] = {
+        "model": p.model,
+        "temperature": 0,
+        "messages": messages,
+        "max_completion_tokens": p.max_completion_tokens,
+    }
+    if p.model.startswith("openai/gpt-oss"):
+        body["reasoning_effort"] = p.reasoning_effort
     if tools:  # an empty list means a no-context arm: the model answers from the question alone
         body |= {"tools": tools, "tool_choice": "auto"}
     last = ""

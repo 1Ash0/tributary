@@ -168,3 +168,20 @@ def test_a_hung_request_is_abandoned_and_retried(monkeypatch: pytest.MonkeyPatch
     msg = llm.chat_tools(p, [{"role": "user", "content": "q"}], [])
     never.set()
     assert msg["content"] == "{}" and calls["n"] == 2
+
+
+def test_agent_turns_use_low_reasoning_effort(monkeypatch: pytest.MonkeyPatch) -> None:
+    import httpx
+
+    from agents import llm
+
+    req = httpx.Request("POST", llm.GROQ_URL)
+    seen: dict[str, object] = {}
+
+    def post(*a: object, **k: object) -> httpx.Response:
+        seen.update(dict(k["json"]))  # type: ignore[call-overload]
+        return httpx.Response(200, json={"id": "r", "choices": [{"message": {"content": "{}"}}]}, request=req)
+
+    monkeypatch.setattr(httpx, "post", post)
+    llm.chat_tools(llm.GroqProvider(api_key="t", model="openai/gpt-oss-20b"), [{"role": "user", "content": "q"}], [])
+    assert seen["reasoning_effort"] == "low" and seen["max_completion_tokens"] == 2048

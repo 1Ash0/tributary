@@ -173,6 +173,7 @@ async def run(args: argparse.Namespace) -> int:
                     )
                     + "\n"
                 )
+                f.flush()  # progress is visible on disk, and a killed run keeps every finished answer
     return 0
 
 
