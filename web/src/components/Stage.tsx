@@ -19,6 +19,7 @@ export function Stage({ d, children }: { d: All; children: ReactNode }) {
         s = new EstateScene(canvas.current, hud.current, d, {
           pick: (id) => bus.emit("pick", id),
           replay: (p, task) => bus.emit("replay", p, task),
+          stream: (ev) => bus.emit("stream", ev),
         });
       } catch (err) {
         console.error(err);

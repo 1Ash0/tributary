@@ -67,6 +67,31 @@ function Shell({ d }: { d: All }) {
     history.replaceState(null, "", `${location.pathname}${qs ? `?${qs}` : ""}${cur === "cover" ? "" : `#${cur}`}`);
   }, [cur, ins]);
 
+  // sections get .seen the first time they are a fifth on screen: headlines settle and bars fill once
+  useEffect(() => {
+    const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("seen"); io.unobserve(e.target); } }), { threshold: 0.2 });
+    document.querySelectorAll("section").forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  }, []);
+
+  // a soft light that follows the cursor across cards (styled in dark only)
+  useEffect(() => {
+    if (!matchMedia("(hover: hover)").matches) return;
+    let last: HTMLElement | null = null;
+    const on = (e: PointerEvent) => {
+      const el = (e.target as Element | null)?.closest?.<HTMLElement>(".card, .panel, .fig, .board .br:not(.head)") ?? null;
+      if (last && last !== el) last.classList.remove("lit");
+      last = el;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      el.style.setProperty("--mx", `${e.clientX - r.left}px`);
+      el.style.setProperty("--my", `${e.clientY - r.top}px`);
+      el.classList.add("lit");
+    };
+    addEventListener("pointermove", on, { passive: true });
+    return () => removeEventListener("pointermove", on);
+  }, []);
+
   // scroll progress, and pause the renderer once the sheet covers the stage
   useEffect(() => {
     const sheet = document.querySelector(".sheet");
@@ -86,7 +111,7 @@ function Shell({ d }: { d: All }) {
   // theme
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#111215" : "#ecebe7");
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#090b12" : "#ecebe7");
     scene?.setTheme(theme);
   }, [theme, scene]);
   useEffect(() => {

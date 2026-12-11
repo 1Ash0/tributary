@@ -59,3 +59,28 @@ export function Pills<T extends string>({ value, options, onChange, label }: { v
 export function Tip({ x, y, children }: { x: number; y: number; children: ReactNode }) {
   return <div className="tooltip" style={{ left: Math.min(x + 14, innerWidth - 360), top: y + 16 }}>{children}</div>;
 }
+
+/** A number that counts up from zero the first time it scrolls into view (instantly under reduced motion). */
+export function Count({ to, ms = 1100 }: { to: number; ms?: number }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || to === 0 || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    el.textContent = "0";
+    let raf = 0;
+    const io = new IntersectionObserver(([e]) => {
+      if (!e.isIntersecting) return;
+      io.disconnect();
+      const t0 = performance.now();
+      const tick = (t: number) => {
+        const p = Math.min(1, (t - t0) / ms);
+        el.textContent = String(Math.round(to * (1 - Math.pow(1 - p, 3))));
+        if (p < 1) raf = requestAnimationFrame(tick);
+      };
+      raf = requestAnimationFrame(tick);
+    }, { threshold: 0.6 });
+    io.observe(el);
+    return () => { io.disconnect(); cancelAnimationFrame(raf); el.textContent = String(to); };
+  }, [to, ms]);
+  return <span ref={ref}>{to}</span>;
+}

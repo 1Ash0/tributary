@@ -18,7 +18,7 @@
     "vite": "^5.4.21"
   },
   "dependencies": {
-    "@fontsource-variable/funnel-display": "^5.3.1",
+    "@fontsource-variable/bricolage-grotesque": "^5.3.1",
     "@fontsource/geist-mono": "^5.3.1",
     "@fontsource/host-grotesk": "^5.3.1",
     "react": "^18.3.1",

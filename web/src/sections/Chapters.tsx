@@ -3,7 +3,8 @@ import type { All, Edge } from "../data";
 import { fx, pct } from "../data";
 import { e5Drops, reach } from "../graph";
 import { counts, type Source } from "../three/model";
-import { bus, Pills, R, useScene } from "../components/ui";
+import type { StreamEvent } from "../three/scene";
+import { bus, Count, Pills, R, useScene } from "../components/ui";
 
 const piiCopies = (d: All) => d.lineage.pii.reduce((a, p) => a + p.propagates_to.length, 0);
 
@@ -28,11 +29,11 @@ export function Cover({ d }: { d: All }) {
       </div>
       <div className="figs">
         <div className="fig">
-          <div className="v">{d.lineage.truth.length}<small>+ {d.lineage.truth_indirect.length} indirect</small></div>
+          <div className="v"><Count to={d.lineage.truth.length} /><small>+ {d.lineage.truth_indirect.length} indirect</small></div>
           <div className="k">column-level flows really exist, verified by changing source data and watching what moves.</div>
         </div>
         <div className="fig">
-          <div className="v" style={{ color: "var(--cobalt)" }}><R r={e1?.receipt} title="E1">{e1?.overall.column.tp ?? "—"}</R><small>of {d.lineage.truth.length}</small></div>
+          <div className="v" style={{ color: "var(--cobalt)" }}><R r={e1?.receipt} title="E1">{e1 ? <Count to={e1.overall.column.tp} ms={1500} /> : "—"}</R><small>of {d.lineage.truth.length}</small></div>
           <div className="k">reached the catalog through Airflow's OpenLineage provider. What it records is right; it records almost nothing.</div>
         </div>
         <div className="fig">
@@ -41,6 +42,31 @@ export function Cover({ d }: { d: All }) {
         </div>
       </div>
     </section>
+  );
+}
+
+/** The run's own OpenLineage events, newest first, as the replay passes them. */
+function EventStream() {
+  const [evs, setEvs] = useState<(StreamEvent & { k: number })[]>([]);
+  const k = useRef(0);
+  useEffect(() => bus.on("stream", (ev) => {
+    if (!ev) { setEvs([]); return; }
+    const e = ev as StreamEvent;
+    if (/\.hll_query\.\d+$/.test(e.task)) return; // hook-lineage child runs: real, but they bury their parent task
+    setEvs((xs) => [{ ...e, k: k.current++ }, ...xs].slice(0, 3));
+  }), []);
+  return (
+    <ol className="stream" aria-label="OpenLineage events from the run" aria-live="off">
+      {evs.length === 0 && <li className="idle">OpenLineage events appear here as the run replays.</li>}
+      {evs.map((e) => (
+        <li key={e.k} className={e.type === "COMPLETE" ? "done" : ""}>
+          <time>{e.at.slice(11, 22)}</time>
+          <span className="ty">{e.type}</span>
+          <span className="job">{e.task}</span>
+          {e.outputs.length > 0 && <span className="out">→ {e.outputs[0]}{e.outputs.length > 1 ? ` +${e.outputs.length - 1}` : ""}</span>}
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -95,10 +121,6 @@ function Timeline({ d }: { d: All }) {
 
 export function EstateChapter({ d }: { d: All }) {
   const scene = useScene();
-  const now = useRef<HTMLDivElement>(null);
-  useEffect(() => bus.on("replay", (p, task) => {
-    if (now.current) now.current.textContent = (task as string | null) ?? ((p as number) >= 1 ? "Run complete" : "");
-  }), []);
   const rows = (s: string) => d.estate.datasets.filter((x) => x.schema === s).reduce((a, x) => a + (d.estate.row_counts[x.name] ?? 0), 0);
   const dags = new Set(d.estate.tasks.map((t) => t.dag)).size;
   const mins = ((Date.parse(d.estate.run.finished) - Date.parse(d.estate.run.started)) / 60000).toFixed(1);
@@ -114,15 +136,15 @@ export function EstateChapter({ d }: { d: All }) {
         </p>
         <div className="trio">
           <div><b>{rows("raw") ? fmt(rows("raw")) : "—"}</b><span>raw rows loaded</span></div>
-          <div><b>{d.estate.datasets.reduce((a, x) => a + x.columns.length, 0)}</b><span>columns tracked</span></div>
-          <div><b>{d.lineage.truth.length + d.lineage.truth_indirect.length}</b><span>true flows between them</span></div>
+          <div><b><Count to={d.estate.datasets.reduce((a, x) => a + x.columns.length, 0)} /></b><span>columns tracked</span></div>
+          <div><b><Count to={d.lineage.truth.length + d.lineage.truth_indirect.length} /></b><span>true flows between them</span></div>
         </div>
         <p className="small" style={{ marginBottom: 8 }}>
           The last full run ({mins} min, {d.estate.run.spans.length} tasks), replayed from its own OpenLineage timestamps.
           Each fibre fills as the task that writes it runs.
         </p>
         <Timeline d={d} />
-        <div className="now" ref={now} />
+        <EventStream />
         <div className="row" style={{ marginBottom: 0 }}>
           <button className="btn" onClick={() => scene?.replay()}>Replay the run</button>
           <button className="btn ghost" onClick={() => bus.emit("search")}>Find a table</button>

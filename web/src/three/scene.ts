@@ -15,7 +15,7 @@ export type Theme = "light" | "dark";
 const THEMES = {
   light: { bg: "#ecebe7", shadow: ["#2a2f3a", 0.16], hemi: 0.55, env: 0.85, exposure: 1.05, mart: "#121318", port: "#7d8594", line: "#9aa2b0",
     body: [0.8, 0.85, 0.92], rim: [0.22, 0.27, 0.36], hi: [0.08, 0.09, 0.12], base: 0.28, ink: "#22252d", cobalt: "#2b3cff" },
-  dark: { bg: "#111215", shadow: ["#000000", 0.6], hemi: 0.22, env: 0.6, exposure: 1.0, mart: "#2a2d36", port: "#a3abb9", line: "#4b515d",
+  dark: { bg: "#0b0e18", shadow: ["#000000", 0.6], hemi: 0.22, env: 0.6, exposure: 1.0, mart: "#262b3b", port: "#a3abb9", line: "#454d66",
     body: [0.3, 0.36, 0.47], rim: [0.78, 0.85, 0.98], hi: [0.55, 0.6, 0.95], base: 0.16, ink: "#eceef3", cobalt: "#5466ff" },
 } as const;
 
@@ -29,10 +29,14 @@ const SCHEMA: Record<string, THREE.MeshPhysicalMaterialParameters> = {
 
 interface PIIState { seed: string; known: Set<string>; targets: string[]; guarded: Set<string>; carries: Set<string> }
 
+export interface StreamEvent { type: "START" | "COMPLETE"; task: string; at: string; outputs: string[]; state: string | null }
+
 export interface SceneEvents {
   hover?: (slab: string | null) => void;
   pick?: (slab: string) => void;
   replay?: (progress: number, task: string | null) => void;
+  /** One OpenLineage run event as the replay passes it; null when the replay rewinds. */
+  stream?: (ev: StreamEvent | null) => void;
 }
 
 const damp = (a: number, b: number, k: number, dt: number) => a + (b - a) * (1 - Math.exp(-k * dt));
@@ -71,7 +75,10 @@ export class EstateScene {
   private ringInfo: { q: string; guarded: boolean }[] = [];
   private replayT = -1;
   private replayHold = false;
-  private replayPlan: { start: number[]; dur: number[]; spans: { t0: number; t1: number; task: string }[]; total: number } | null = null;
+  private replayPlan: { start: number[]; dur: number[]; spans: { t0: number; t1: number; task: string; i: number }[]; total: number } | null = null;
+  private replayPrev = -1;
+  private pingColor = new THREE.Color(COLORS.cobalt);
+  private pings: { mesh: THREE.Mesh; t: number; base: number }[] = [];
   private labels: { el: HTMLElement; at: THREE.Vector3; show: (c: Chapter) => boolean }[] = [];
   private hoverLabel: HTMLElement;
   private raf = 0;
@@ -102,7 +109,7 @@ export class EstateScene {
   constructor(private canvas: HTMLCanvasElement, private overlay: HTMLElement, private d: All, private events: SceneEvents = {}) {
     this.motion = !matchMedia("(prefers-reduced-motion: reduce)").matches;
     this.model = buildModel(d);
-    const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" }));
+    const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" }));
     this.dpr = Math.min(devicePixelRatio, innerWidth < 720 ? 1.5 : 1.8);
     r.setPixelRatio(this.dpr);
     r.toneMapping = THREE.ACESFilmicToneMapping;
@@ -308,7 +315,7 @@ export class EstateScene {
     const rim = new THREE.Mesh(new THREE.TorusGeometry(R, 0.05, 16, 120), new THREE.MeshPhysicalMaterial({ color: "#d8dbe2", metalness: 1, roughness: 0.12 }));
     rim.rotation.x = Math.PI / 2;
     rim.position.y = 4.6;
-    const ring = new THREE.Mesh(new THREE.RingGeometry(R - 0.06, R, 128), new THREE.MeshBasicMaterial({ color: COLORS.cobalt, transparent: true, opacity: 0.55 }));
+    const ring = new THREE.Mesh(new THREE.RingGeometry(R - 0.06, R, 128), new THREE.MeshBasicMaterial({ color: this.pingColor, transparent: true, opacity: 0.55 }));
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.015;
     const beam = new THREE.Mesh(
@@ -372,8 +379,12 @@ export class EstateScene {
   setTheme(t: Theme) {
     const T = THEMES[t];
     const bg = new THREE.Color(T.bg);
-    this.scene.background = bg;
+    // dark draws over the page's own gradient; fog fades slabs into its average tone
+    this.scene.background = t === "dark" ? null : bg;
+    this.renderer.setClearColor(bg, t === "dark" ? 0 : 1);
     (this.scene.fog as THREE.Fog).color = bg;
+    this.pingColor.set(T.cobalt);
+    for (const p of this.pings) (p.mesh.material as THREE.MeshBasicMaterial).color.set(T.cobalt);
     this.floorMat.color.set(T.shadow[0]);
     this.floorMat.opacity = T.shadow[1];
     this.hemi.intensity = T.hemi;
@@ -446,7 +457,7 @@ export class EstateScene {
     const TOTAL = 11; // seconds of replay; square-root time so seconds-long tasks are not lost beside the human approval wait
     const at = (ms: number) => Math.sqrt(Math.max(0, ms - t0) / span) * TOTAL;
     const tasks = this.d.estate.tasks;
-    const plan = spans.map((s) => ({ t0: at(Date.parse(s.start!)), t1: Math.max(at(Date.parse(s.end!)), at(Date.parse(s.start!)) + 0.35), task: s.task }));
+    const plan = spans.map((s, i) => ({ t0: at(Date.parse(s.start!)), t1: Math.max(at(Date.parse(s.end!)), at(Date.parse(s.start!)) + 0.35), task: s.task, i }));
     const start: number[] = [], dur: number[] = [];
     for (const f of this.model.fibres) {
       let best: { t0: number; t1: number } | null = null;
@@ -459,8 +470,63 @@ export class EstateScene {
       dur[f.i] = b ? Math.max(0.6, b.t1 - b.t0) : 0.8;
     }
     this.replayPlan = { start, dur, spans: plan, total: TOTAL + 0.8 };
+    this.replayPrev = -1;
+    this.events.stream?.(null);
     this.replayT = this.motion ? 0 : this.replayPlan.total;
     this.replayHold = false;
+  }
+
+  /** Events whose replay time was crossed since the last frame (forward only; a rewind clears the stream). */
+  private emitStream(p: NonNullable<EstateScene["replayPlan"]>) {
+    const now = this.replayT, prev = this.replayPrev;
+    this.replayPrev = now;
+    if (now < prev - 1e-6) { this.events.stream?.(null); return; }
+    if (now === prev) return;
+    const spans = this.d.estate.run.spans.filter((s) => s.start && s.end);
+    const out: [number, StreamEvent][] = [];
+    for (const ps of p.spans) {
+      const sp = spans[ps.i];
+      const task = this.d.estate.tasks.find((x) => sp.task === x.id || sp.task.startsWith(x.id + "."));
+      const named = sp.outputs.map((o) => o.replace(/^estate\./, "")).filter((o) => this.model.slabs.has(o));
+      const outputs = named.length ? named : (task?.outputs ?? []).filter((o) => this.model.slabs.has(o));
+      if (prev < ps.t0 && ps.t0 <= now) out.push([ps.t0, { type: "START", task: sp.task, at: sp.start!, outputs, state: null }]);
+      if (prev < ps.t1 && ps.t1 <= now) out.push([ps.t1, { type: "COMPLETE", task: sp.task, at: sp.end!, outputs, state: sp.state }]);
+    }
+    out.sort((a, b) => a[0] - b[0]);
+    for (const [, ev] of out.slice(-6)) {
+      this.events.stream?.(ev);
+      if (ev.type === "COMPLETE") for (const o of ev.outputs.slice(0, 4)) this.ping(o);
+    }
+  }
+
+  /** A ring that spreads from a slab's top face and fades: a table just got written. */
+  private ping(id: string) {
+    const s = this.model.slabs.get(id);
+    if (!s || !this.motion) return;
+    let p = this.pings.find((x) => x.t >= 1);
+    if (!p) {
+      if (this.pings.length >= 10) return;
+      const mesh = new THREE.Mesh(new THREE.RingGeometry(0.86, 1, 56), new THREE.MeshBasicMaterial({ color: COLORS.cobalt, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.renderOrder = 5;
+      this.scene.add(mesh);
+      p = { mesh, t: 1, base: 1 };
+      this.pings.push(p);
+    }
+    p.t = 0;
+    p.base = Math.max(s.w, s.d) * 0.62;
+    p.mesh.position.set(s.x, s.h + 0.04, s.z);
+    p.mesh.visible = true;
+  }
+
+  private stepPings(dt: number) {
+    for (const p of this.pings) {
+      if (p.t >= 1) { p.mesh.visible = false; continue; }
+      p.t = Math.min(1, p.t + dt / 1.3);
+      const e = 1 - Math.pow(1 - p.t, 3);
+      p.mesh.scale.setScalar(p.base * (0.7 + e * 0.9));
+      (p.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - p.t) * 0.9;
+    }
   }
 
   /** Hold the replay at a point of the run (0..1), as a scrubber does. */
@@ -669,12 +735,14 @@ export class EstateScene {
 
   private step(dt: number) {
     const n = this.model.fibres.length;
+    this.stepPings(dt);
     // replay drives the core fill directly
     if (this.replayT >= 0 && this.replayPlan) {
       const p = this.replayPlan;
       if (this.replayT < p.total && !this.replayHold) this.replayT += dt;
       for (let i = 0; i < n; i++) this.cur[i * 4 + 1] = Math.min(1, Math.max(0, (this.replayT - p.start[i]) / p.dur[i]));
       const active = p.spans.filter((s) => this.replayT >= s.t0 && this.replayT <= s.t1).pop();
+      this.emitStream(p);
       this.events.replay?.(Math.min(1, this.replayT / p.total), active?.task ?? null);
       this.core.uniforms.uMode.value = 1;
     } else {
