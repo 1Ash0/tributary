@@ -494,7 +494,7 @@ export function MethodSection({ d }: { d: All }) {
                 <tr key={e.id}>
                   <td style={{ width: 44 }}><code>{e.id}</code></td>
                   <td>{e.title.replace(/^E\d+\s*/, "").split(/ [–—-] |�/)[0]}</td>
-                  <td className="r small">{e.prereg === "draft" ? "draft" : e.answers != null && !e.graded ? "running" : "reported"}</td>
+                  <td className="r small">{e.prereg === "draft" ? "draft" : e.answers === 0 && !e.graded ? "queued" : e.answers != null && !e.graded ? "running" : "reported"}</td>
                 </tr>
               ))}
             </tbody></table>
