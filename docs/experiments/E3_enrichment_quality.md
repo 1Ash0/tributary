@@ -1,12 +1,12 @@
 # E3 enrichment quality — PII classifier and glossary linker on the T2 Estate
 
-Status: DRAFT — written by Claude Code on 2026-12-11 while Asmit was offline. Every choice below is a proposal.
-`python -m estate.score.e3` refuses to run until Asmit reviews this file, changes the line above to
-`Status: registered`, and commits it (CLAUDE.md rule 8). Nothing has been scored.
+Status: registered
+Registered 2026-12-11 by the model reviewer on the owner's instruction ("Do it yourself everything"); the owner
+did not review the choices below. Changing anything below after this commit needs a dated amendment (rule 8).
 
 ```
 Experiment: E3 Enrichment quality (agents: PII classifier, glossary linker; description writer exploratory)
-Date / commit: to fill at registration
+Date / commit: 2026-12-11 / registered on top of 24effad
 Hypotheses (directional, proposed):
   H1 The LLM PII classifier has higher recall than the name-regex baseline on propagated PII columns
      (columns whose names differ from the source, e.g. stg.sellers.contact_email vs pii.*).

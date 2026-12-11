@@ -89,7 +89,18 @@ def test_refuses_without_registered_prereg(tmp_path: Path) -> None:
 def test_quoted_status_in_a_draft_does_not_register() -> None:
     from tools.config import ROOT
 
-    p = ROOT / "docs" / "experiments" / "E1_lineage_accuracy.md"
-    problem = preregistration_problem(p)
-    assert problem is not None and ("draft" in problem or "committed" in problem)
-    assert "draft" in (problem or "")
+    d = ROOT / "results" / "tmp_tests"
+    d.mkdir(parents=True, exist_ok=True)
+    p = d / "E1_quoted_status.md"
+    p.write_text("Status: DRAFT\nChange the line above to `Status: registered` and commit it.\n", encoding="utf-8")
+    try:
+        assert "draft" in (preregistration_problem(p) or "")
+    finally:
+        p.unlink()
+
+
+def test_registered_prereg_is_accepted_once_committed() -> None:
+    from tools.config import ROOT
+
+    problem = preregistration_problem(ROOT / "docs" / "experiments" / "E1_lineage_accuracy.md")
+    assert problem is None or "committed" in problem

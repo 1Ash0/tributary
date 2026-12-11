@@ -1,10 +1,10 @@
 """Oracle lakehouse for "true context" arms (E2): the truth manifest's lineage, tags and glossary links written as
 facts into a SEPARATE lakehouse directory. Only a registered experiment arm may point an agent at it.
 
-OPEN QUESTION for the owner (ADR-025): CLAUDE.md rule 6 says agents never read truth or anything derived from it,
-while EXPERIMENTS.md E2 needs a true-context arm. This module is built so the arm can exist, but nothing runs it
-until the E2 preregistration records the owner's decision. Facts carry provenance `declared` and source_ref
-`oracle:` (which the context server never shows to agents).
+ADR-026 (resolving ADR-025) allows this as a narrow exception to rule 6: built per run inside the bundle
+directory, context facts only (never questions or answers), every fact's source_ref starting `oracle:`, and the
+agent process still guarded. The graph contains everything the answers are computed from; that is the arm's
+point (an upper bound with perfect metadata). Facts carry provenance `declared`.
 """
 
 from __future__ import annotations

@@ -304,3 +304,21 @@ Decision: Question bank (`harness/questions/bank.py`) is generated from truth by
 DQ9 passes (guard tested by trying; agent_ro cannot read server files, create tables or COPY PROGRAM; no lakehouse fact cites truth; agent-side packages import no truth-side module). DQ10 checks checkers, duplicates, determinism, and requires the seeded 10% human review in docs/annotation/QUESTION_REVIEW.jsonl.
 OPEN (owner decides): E2's true-context arm needs an oracle lakehouse built from truth (`harness/oracle.py`), which conflicts with the letter of rule 6. Proposal: allow it only as a registered arm, in its own directory, with answers still computed by checkers and never present as facts. Until decided, E2 cannot run that arm.
 Not built: real fault recipes mined from corpus history; consumer access to observations (E4); compaction modes (E6); the "flag inconsistencies" prompt variant (E7).
+
+## ADR-026: The E2 true-context arm is allowed as a narrow exception to rule 6 (resolves ADR-025)
+Date: 2026-12-11
+Status: accepted. Decided by the model reviewer on the owner's instruction of 2026-12-11 ("Do it yourself
+everything"); the owner may reverse it, and E2 must then drop the true_llm arm and H1.
+Context: E2's headline hypothesis H1 compares the same LLM agent given true context and captured context. True
+context can only come from truth/, which rule 6 forbids agents to read. Dropping the arm removes the headline.
+Decision: allow the oracle lakehouse (`harness/oracle.py`) for registered arms only, under these conditions:
+1. It is built per run, inside the run's bundle directory, never at the default lakehouse path.
+2. It holds context facts only (lineage, tags, glossary links, metric definitions); never the question bank,
+   prompts' answers or grades. Checkers still compute answers at grading time in the harness process.
+3. Every oracle fact has source_ref `oracle:...`, so DQ9's "no lakehouse fact cites truth" check, run on the
+   default lakehouse, stays meaningful and any leak into it is caught.
+4. The agent process still runs with the truth guard installed and cannot open truth/ itself.
+5. Results from the arm are labelled "true context (oracle)" in every bundle and figure.
+Consequence, stated plainly: the oracle graph contains everything the impact, root_cause, compliance and
+discovery answers are computed from. That is the point of the arm (an upper bound with perfect metadata), so
+its accuracy measures how well the agent uses perfect context, not leakage. Rule 6 holds for every other arm.

@@ -1,12 +1,12 @@
 # E5 governance under lineage error
 
-Status: DRAFT — written by Claude Code on 2026-12-11 while Asmit was offline. Every choice below is a proposal.
-`python -m estate.score.e5` refuses until Asmit reviews this file, changes the line above to
-`Status: registered`, and commits it (CLAUDE.md rule 8). Nothing has been scored.
+Status: registered
+Registered 2026-12-11 by the model reviewer on the owner's instruction ("Do it yourself everything"); the owner
+did not review the choices below. Changing anything below after this commit needs a dated amendment (rule 8).
 
 ```
 Experiment: E5 Governance under lineage error
-Date / commit: to fill at registration
+Date / commit: 2026-12-11 / registered on top of 24effad
 Hypotheses (directional, proposed):
   H1 Propagation over extracted-ol lineage alone misses most propagated PII columns (recall < 0.5), because
      OpenLineage declares no lineage for dbt models (observation 2026-12-11, notebook).
