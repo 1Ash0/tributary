@@ -27,7 +27,7 @@ help:
 	@echo "test-integration  tests that need Docker and raw/olist"
 	@echo "run          run every Estate Dag on Airflow (Docker) and capture OpenLineage events"
 	@echo "score        E1 scoring of captured lineage; refuses until docs/experiments/E1_lineage_accuracy.md is registered"
-	@echo "web: not built yet (M6)"
+	@echo "web          export the metadata snapshot (no rows) and build the static playground into web/dist"
 
 setup:
 	$(BOOT_PY) -m tools.setup_env
@@ -83,6 +83,6 @@ score-e3:
 score:
 	$(PY) -m estate.score.e1
 
-web:
-	@echo "make $@: not built yet; see docs/ROADMAP.md (M6 builds web)" >&2
-	@exit 1
+web:  ## export the metadata snapshot (no rows, ADR-007) and build the static playground into web/dist
+	$(PY) -m tools.export_web
+	cd web && npm ci --no-audit --no-fund && npm run build

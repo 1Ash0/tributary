@@ -322,3 +322,30 @@ Decision: allow the oracle lakehouse (`harness/oracle.py`) for registered arms o
 Consequence, stated plainly: the oracle graph contains everything the impact, root_cause, compliance and
 discovery answers are computed from. That is the point of the arm (an upper bound with perfect metadata), so
 its accuracy measures how well the agent uses perfect context, not leakage. Rule 6 holds for every other arm.
+
+## ADR-027: C10 playground ("Proof"): a static metadata snapshot, drawn as two misregistered print plates
+Date: 2026-12-12
+Status: accepted (model decision on the owner's instruction "do whatever u feel appropriate"); the owner may revise
+Context: M6 needs a public site that shows what Tributary measured without breaking ADR-007 (no Olist rows), rule 3
+(every number traceable) or rule 6 (agents never read truth). Catalog and "context layer" products all draw one
+graph and present it as truth, usually as glowing nodes on a dark ground. Tributary's finding is the gap between
+two graphs, so the site needs a picture of disagreement, not of a graph.
+Decision:
+1. Metaphor: an offset-print proof. Truth is printed in blue, captured metadata in fluorescent pink, both with
+   multiply blending, so agreement prints dark and disagreement shows as colour. Uncertain agent output is printed
+   with degraded ink (an SVG displacement filter scaled by confidence). Paper, crop marks and registration marks
+   carry the theme; no gradients, glass or dark glowing networks.
+2. Data: `tools/export_web.py` writes an allow-listed snapshot to `web/public/data/`, which is committed so the
+   Pages build is reproducible without the warehouse. It holds names, types, row counts, lineage, provenance,
+   results with receipts, and a trimmed OpenLineage sample (names, schemas, column lineage; no SQL, statistics or
+   run facets). Suggestion bodies keep only their verdict, model and status. `tests/test_export_web.py` guards it.
+3. Lineage on the site is the lakehouse's current projection, exactly what E5 scores, and PII propagation applies
+   the same carry policy (`estate/spec/pii.yaml`), so every live count on the page reproduces a measured result.
+4. Running experiments show progress counts only, never interim accuracy (preregistration hygiene).
+5. Stack: Vite, React, TypeScript, hand-written SVG and a web worker; layered layout computed in TypeScript; three
+   free font families via @fontsource. No graph or chart library: the graph is small (29 tables, 179 columns),
+   and SVG keeps it accessible and printable. This replaces "a WebGL graph library" in ARCHITECTURE.md C10.
+Consequence: the site publishes the truth manifest's lineage. Truth was already derivable from the public
+`estate/spec`, agents under test have no web access, and rule 6 is about the agent process, so the rule holds;
+the cost is that future models may have seen this Estate's lineage in training data. E2-style results on this
+Estate should be read with that in mind, and a fresh Estate seed avoids it.

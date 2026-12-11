@@ -61,8 +61,8 @@ Each component lists: purpose, build, interfaces, required gates (see LEARNING.m
 - Done when: E1–E7 run from preregistration files and produce result bundles.
 
 ### C10 Playground — gate G31
-- Static site (React + a WebGL graph library) built from exported JSON: break-the-pipeline, time-travel slider, agent theater, bring-your-own OpenLineage health report (parsed in a web worker, nothing uploaded).
-- Deployed on GitHub Pages.
+- Static site (Vite + React + hand-written SVG, ADR-027) built from the metadata snapshot `tools/export_web.py` writes to `web/public/data/`: run replay, truth vs captured lineage plates, SQL x-ray, PII blast radius with E5's fault dial, fact stack with time scrub, calibration, experiment status, bring-your-own OpenLineage survey (parsed in a web worker, nothing uploaded), method and receipts.
+- Deployed on GitHub Pages by `.github/workflows/pages.yml`; `make web` exports and builds locally.
 
 ## 3. Canonical model (Iceberg tables)
 All tables append-only. Every row has `recorded_at`, `source_ref` (raw file/offset or event id) and `provenance`.
