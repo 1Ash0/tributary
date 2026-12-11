@@ -23,6 +23,7 @@ from typing import Any
 
 import yaml
 
+from estate.checks.data_audit import ALL_GATES
 from estate.score.e1 import preregistration_problem
 from harness.faults.synthetic import copy_lakehouse, inject, write_log
 from harness.questions import bank as qb
@@ -31,10 +32,14 @@ from tools.config import ROOT, git_state
 
 
 def audit_problem(results: Path = ROOT / "results" / "data-audit") -> str | None:
-    reports = sorted(results.glob("*_full.json")) if results.exists() else []
+    # Full reports are <stamp>_<commit>.json; partial runs end in _partial (estate/checks/data_audit.py).
+    reports = sorted(p for p in results.glob("*.json") if not p.stem.endswith("_partial")) if results.exists() else []
     if not reports:
         return "no full data-audit report (run make data-audit)"
     rep = json.loads(reports[-1].read_text(encoding="utf-8"))
+    ran = {g["gate"] for g in rep["gates"]}
+    if ran != set(ALL_GATES):
+        return f"latest data audit ({reports[-1].name}) did not run every gate: missing {sorted(set(ALL_GATES) - ran)}"
     bad = [g["gate"] for g in rep["gates"] if g["status"] != "pass"]
     return f"latest full data audit ({reports[-1].name}) has failing gates {bad}" if bad else None
 
