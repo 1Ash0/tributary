@@ -11,7 +11,8 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -36,14 +37,20 @@ class Workflow:
     journal: Path = JOURNAL
     sleep: Callable[[float], None] = field(default=time.sleep, repr=False)
 
-    def connect(self) -> sqlite3.Connection:
+    @contextmanager
+    def connect(self) -> Iterator[sqlite3.Connection]:
+        """Commit on success, roll back on error, and always close (sqlite3's own context manager never closes)."""
         self.journal.parent.mkdir(parents=True, exist_ok=True)
         con = sqlite3.connect(self.journal)
-        con.execute(
-            "create table if not exists steps (run_id text, step text, status text, attempts int,"
-            " result text, error text, updated_at text, primary key (run_id, step))"
-        )
-        return con
+        try:
+            with con:
+                con.execute(
+                    "create table if not exists steps (run_id text, step text, status text, attempts int,"
+                    " result text, error text, updated_at text, primary key (run_id, step))"
+                )
+                yield con
+        finally:
+            con.close()
 
     def run(self, run_id: str) -> dict[str, Any]:
         names = [n for n, _ in self.steps]

@@ -60,3 +60,26 @@ def test_review_appends_human_decision(tmp_path: Path) -> None:
     row = review.decide(lh, first, "reject", "asmit", "not pii")
     assert row["provenance"] == "human-approved" and json.loads(row["body_json"])["status"] == "rejected"
     assert len(review.pending(lh)) == 1 and len(lh.arrow("observations")) == 3
+
+
+def test_groq_retries_network_errors_and_odd_retry_after(monkeypatch: pytest.MonkeyPatch) -> None:
+    import httpx
+
+    from agents import llm
+
+    calls = {"n": 0}
+
+    def fake_post(*a: object, **k: object) -> httpx.Response:
+        calls["n"] += 1
+        req = httpx.Request("POST", llm.GROQ_URL)
+        if calls["n"] == 1:
+            raise httpx.ConnectTimeout("slow", request=req)
+        if calls["n"] == 2:
+            return httpx.Response(429, headers={"retry-after": "Wed, 21 Oct 2026 07:28:00 GMT"}, request=req)
+        return httpx.Response(200, json={"id": "r1", "choices": [{"message": {"content": "{}"}}]}, request=req)
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    monkeypatch.setattr("agents.llm.time.sleep", lambda s: None)
+    p = llm.GroqProvider(api_key="test", model="m")
+    msg = llm.chat_tools(p, [{"role": "user", "content": "hi"}], [])
+    assert calls["n"] == 3 and msg["_request_id"] == "r1"

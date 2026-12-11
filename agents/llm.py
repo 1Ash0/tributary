@@ -84,18 +84,11 @@ class GroqProvider:
             "messages": [{"role": "system", "content": instructions}, {"role": "user", "content": user}],
         }
         last_err = ""
-        for attempt in range(4):
-            wait = self.min_interval_s - (time.monotonic() - self._last)
-            if wait > 0:
-                time.sleep(wait)
-            self._last = time.monotonic()
-            r = httpx.post(GROQ_URL, json=body, timeout=self.timeout_s, headers={"Authorization": f"Bearer {self.api_key}"})
-            if r.status_code == 429 or r.status_code >= 500:
-                last_err = f"HTTP {r.status_code}"
-                time.sleep(float(r.headers.get("retry-after", 2 ** (attempt + 1))))
+        for attempt in range(RETRIES):
+            r, err = _post(self, body, attempt)
+            if r is None:
+                last_err = err
                 continue
-            if r.status_code != 200:
-                raise ProviderError(f"groq HTTP {r.status_code}: {r.text[:200]}")
             payload = r.json()
             try:
                 data = json.loads(payload["choices"][0]["message"]["content"])
@@ -107,6 +100,37 @@ class GroqProvider:
         raise ProviderError(f"groq gave no valid reply after retries ({last_err})")
 
 
+RETRIES = 4
+
+
+def _retry_wait(r: httpx.Response | None, attempt: int) -> float:
+    """Seconds to wait: the server's numeric retry-after if given (capped at 60), else exponential backoff."""
+    try:
+        return min(60.0, float(r.headers["retry-after"])) if r is not None else float(2 ** (attempt + 1))
+    except (KeyError, ValueError):
+        return float(2 ** (attempt + 1))
+
+
+def _post(p: GroqProvider, body: dict[str, Any], attempt: int) -> tuple[httpx.Response | None, str]:
+    """One spaced request. Returns (response, "") on HTTP 200, (None, reason) on a retryable failure (network,
+    429, 5xx; the wait is already done). Raises ProviderError on any other status."""
+    wait = p.min_interval_s - (time.monotonic() - p._last)
+    if wait > 0:
+        time.sleep(wait)
+    p._last = time.monotonic()
+    try:
+        r = httpx.post(GROQ_URL, json=body, timeout=p.timeout_s, headers={"Authorization": f"Bearer {p.api_key}"})
+    except httpx.TransportError as exc:
+        time.sleep(_retry_wait(None, attempt))
+        return None, f"network: {type(exc).__name__}"
+    if r.status_code == 429 or r.status_code >= 500:
+        time.sleep(_retry_wait(r, attempt))
+        return None, f"HTTP {r.status_code}"
+    if r.status_code != 200:
+        raise ProviderError(f"groq HTTP {r.status_code}: {r.text[:200]}")
+    return r, ""
+
+
 def chat_tools(p: GroqProvider, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> dict[str, Any]:
     """One chat turn with OpenAI-style tool definitions; returns the assistant message (may hold tool_calls)
     plus `_request_id` and `_usage`. Same spacing and retry rules as complete_json."""
@@ -114,18 +138,11 @@ def chat_tools(p: GroqProvider, messages: list[dict[str, Any]], tools: list[dict
     if tools:  # an empty list means a no-context arm: the model answers from the question alone
         body |= {"tools": tools, "tool_choice": "auto"}
     last = ""
-    for attempt in range(4):
-        wait = p.min_interval_s - (time.monotonic() - p._last)
-        if wait > 0:
-            time.sleep(wait)
-        p._last = time.monotonic()
-        r = httpx.post(GROQ_URL, json=body, timeout=p.timeout_s, headers={"Authorization": f"Bearer {p.api_key}"})
-        if r.status_code == 429 or r.status_code >= 500:
-            last = f"HTTP {r.status_code}"
-            time.sleep(float(r.headers.get("retry-after", 2 ** (attempt + 1))))
+    for attempt in range(RETRIES):
+        r, err = _post(p, body, attempt)
+        if r is None:
+            last = err
             continue
-        if r.status_code != 200:
-            raise ProviderError(f"groq HTTP {r.status_code}: {r.text[:200]}")
         payload = r.json()
         msg: dict[str, Any] = payload["choices"][0]["message"]
         return msg | {"_request_id": payload.get("id"), "_usage": payload.get("usage", {})}
