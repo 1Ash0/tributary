@@ -147,6 +147,8 @@ def _post(p: GroqProvider, body: dict[str, Any], attempt: int) -> tuple[httpx.Re
         time.sleep(_retry_wait(r, attempt))
         return None, f"HTTP {r.status_code}"
     if r.status_code != 200:
+        if r.status_code == 400 and '"tool_use_failed"' in r.text:
+            return r, ""  # the model produced an invalid tool call: the caller records it as a failed answer
         raise ProviderError(f"groq HTTP {r.status_code}: {r.text[:200]}")
     return r, ""
 
@@ -164,6 +166,8 @@ def chat_tools(p: GroqProvider, messages: list[dict[str, Any]], tools: list[dict
             last = err
             continue
         payload = r.json()
+        if r.status_code == 400:
+            return {"_model_error": "tool_use_failed: " + str(payload.get("error", {}).get("message", ""))[:200]}
         msg: dict[str, Any] = payload["choices"][0]["message"]
         return msg | {"_request_id": payload.get("id"), "_usage": payload.get("usage", {})}
     raise ProviderError(f"groq gave no reply after retries ({last})")

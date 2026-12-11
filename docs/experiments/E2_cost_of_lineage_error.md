@@ -25,3 +25,15 @@ Threats to validity: one Estate; bank templates written by the truth author; fre
 What would change my mind: a CI for H1 that includes 0.
 Blocked on: GROQ_API_KEY; a green data audit (DQ12 waits for human verification of T1 labels).
 ```
+
+## Amendment 1 (2026-12-11, before any E2 answer is graded; registered on top of a2ace4a)
+Found while starting the run: the agents' system prompt said "using only the tools provided", which the
+no-context arm (no tools) cannot follow; the model then invented tool calls, which the provider rejects. Fixed
+before any grading:
+- The no_context_llm arm uses its own system prompt (harness/runner/agent.py SYSTEM_NO_TOOLS): same task, no
+  mention of tools, answer from the question alone. All tool-using arms keep the original prompt.
+- A reply the provider rejects as an invalid tool call is that question's failure: graded wrong, error kept,
+  never dropped (as the registered exclusion rule says). Provider outages and quota still pause the run.
+- Arms run in parallel with one free-tier key each; the key name is recorded per arm in the bundle.
+Two earlier partial bundles (E2_20261211T135804Z_52676b6, E2_20261211T141133Z_a2ace4a) were stopped before any
+grading and are not used.

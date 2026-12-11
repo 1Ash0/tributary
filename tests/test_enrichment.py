@@ -110,3 +110,15 @@ def test_groq_daily_quota_stops_at_once_but_minute_cap_waits(monkeypatch: pytest
     monkeypatch.setattr(httpx, "post", daily_out)
     with pytest.raises(llm.ProviderError, match="daily"):
         llm.chat_tools(p, [{"role": "user", "content": "hi"}], [])
+
+
+def test_invalid_tool_call_is_a_model_failure_not_an_outage(monkeypatch: pytest.MonkeyPatch) -> None:
+    import httpx
+
+    from agents import llm
+
+    req = httpx.Request("POST", llm.GROQ_URL)
+    body = {"error": {"message": "Tool choice is none, but model called a tool", "code": "tool_use_failed"}}
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: httpx.Response(400, json=body, request=req))
+    msg = llm.chat_tools(llm.GroqProvider(api_key="t", model="m"), [{"role": "user", "content": "q"}], [])
+    assert msg["_model_error"].startswith("tool_use_failed")

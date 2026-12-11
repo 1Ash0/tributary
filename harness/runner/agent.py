@@ -40,6 +40,10 @@ SYSTEM = (
     "metadata that may be incomplete or wrong. When you have an answer, reply with only the JSON object the "
     "question asks for."
 )
+SYSTEM_NO_TOOLS = (  # no-context arm (E2 amendment 1): same task, no tools to refer to
+    "You answer questions about a company's data warehouse. No tools or metadata are available; answer from the "
+    "question alone. Reply with only the JSON object the question asks for."
+)
 PATTERNS = {
     "impact": re.compile(r"If the values in column (\S+) change"),
     "root_cause": re.compile(r"Column (\S+) shows a wrong value"),
@@ -93,10 +97,13 @@ async def llm(
     from agents.llm import chat_tools, from_env
 
     p = from_env(model)
-    msgs: list[dict[str, Any]] = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}]
+    system = SYSTEM if tools else SYSTEM_NO_TOOLS
+    msgs: list[dict[str, Any]] = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
     meta: dict[str, Any] = {"model": p.model, "request_ids": [], "tokens": 0, "tool_calls": 0}
     for _ in range(MAX_TURNS + 1):
         msg = chat_tools(p, msgs, tools)
+        if msg.get("_model_error"):  # the model's own failure (e.g. a call to a tool that does not exist)
+            return "", meta | {"error": msg["_model_error"]}
         meta["request_ids"].append(msg.pop("_request_id"))
         meta["tokens"] += int(msg.pop("_usage", {}).get("total_tokens", 0))
         calls = msg.get("tool_calls") or []
