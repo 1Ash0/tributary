@@ -175,9 +175,14 @@ class Resolver:
         self.memo[key] = set()
         out: set[tuple[str, str, float]] = set()
         expr = scope.expression
-        if isinstance(expr, exp.SetOperation):  # UNION etc.: every branch feeds the column (by position)
-            for branch in scope.set_operation_scopes:
-                out |= self.output_sources(branch, name) or self.positional(branch, scope, name)
+        if isinstance(expr, exp.SetOperation):  # UNION etc.: every branch feeds the column at the same POSITION
+            names = [p.alias_or_name for p in selects(expr)]
+            if name in names:
+                i = names.index(name)
+                for branch in scope.set_operation_scopes:
+                    bn = [p.alias_or_name for p in selects(branch.expression)]
+                    if i < len(bn):
+                        out |= self.output_sources(branch, bn[i])
         else:
             for proj in selects(expr):
                 if proj.alias_or_name != name:
@@ -198,14 +203,6 @@ class Resolver:
                         out.add((src, stronger(kind, here), conf))
         self.memo[key] = out
         return out
-
-    def positional(self, branch: Scope, union: Scope, name: str) -> set[tuple[str, str, float]]:
-        first = union.set_operation_scopes[0].expression
-        names = [p.alias_or_name for p in selects(first)]
-        if name not in names or not isinstance(branch.expression, exp.Select):
-            return set()
-        proj = branch.expression.selects[names.index(name)]
-        return self.output_sources(branch, proj.alias_or_name)
 
     def indirect(self, scope: Scope) -> set[tuple[str, str, float]]:
         """(base column, indirect type, confidence) for every row-shaping column in `scope` and below."""
@@ -251,9 +248,14 @@ def qualified(sql: str, schema: Schema, dialect: str, catalog: str | None = None
             validate_qualify_columns=False,
             identify=False,
         )
-    except sqlglot.errors.OptimizeError:
+    except sqlglot.errors.OptimizeError:  # qualify mutates in place: start again from a fresh parse
         return qualify(
-            tree, schema=None, dialect=dialect, validate_qualify_columns=False, expand_stars=False, identify=False
+            sqlglot.parse_one(sql, read=dialect),
+            schema=None,
+            dialect=dialect,
+            validate_qualify_columns=False,
+            expand_stars=False,
+            identify=False,
         )
 
 
@@ -312,11 +314,14 @@ def analyze(
             raise Unsupported("a bare SELECT needs a target name")
         return from_select(tree, target, schema)
     if isinstance(tree, exp.Create) and isinstance(tree.expression, (exp.Select, exp.SetOperation)):
-        return from_select(tree.expression, table_name(tree.find(exp.Table) or exp.Table()), schema)
+        made = tree.this.this if isinstance(tree.this, exp.Schema) else tree.this
+        return from_select(tree.expression, table_name(made), schema)
     if isinstance(tree, exp.Insert) and isinstance(tree.expression, (exp.Select, exp.SetOperation)):
         tgt = tree.this
         tbl = tgt.this if isinstance(tgt, exp.Schema) else tgt
         cols = [c.name for c in tgt.expressions] if isinstance(tgt, exp.Schema) else None
+        if cols is None and table_name(tbl) in schema:  # no column list: positions of the target's columns
+            cols = list(schema[table_name(tbl)])
         return from_select(tree.expression, table_name(tbl), schema, cols)
     if isinstance(tree, exp.Merge):
         return from_merge(tree, schema)
@@ -346,7 +351,20 @@ def from_merge(tree: exp.Merge, schema: Schema) -> Lineage:
             elif isinstance(using, exp.Table) and c.table == alias:
                 lin.edges.add(Edge(f"{table_name(using)}.{c.name}", f"{target}.{dst_col}", construct_type(c, value)))
 
+    def source_cols(c: exp.Column) -> list[tuple[str, float]]:
+        if c.table != alias:
+            return []
+        if inner:
+            return [(e.src, e.confidence) for e in feeds.get(c.name, set())]
+        if isinstance(using, exp.Table):
+            return [(f"{table_name(using)}.{c.name}", 1.0)]
+        return []
+
     for when in tree.find_all(exp.When):
+        cond = when.args.get("condition")
+        if cond is not None:  # WHEN MATCHED AND <cond>: decides which rows are written
+            for c in cond.find_all(exp.Column):
+                lin.indirect |= {IndirectEdge(src, target, "filter", cf) for src, cf in source_cols(c)}
         then = when.args.get("then")
         if isinstance(then, exp.Update):
             for eq in then.expressions:
@@ -359,9 +377,8 @@ def from_merge(tree: exp.Merge, schema: Schema) -> Lineage:
     on = tree.args.get("on")
     if on is not None:
         for c in on.find_all(exp.Column):
-            if c.table == alias and inner:
-                for e in feeds.get(c.name, set()):
-                    lin.indirect.add(IndirectEdge(e.src, target, "join", e.confidence))
-            elif c.table != alias:
+            if c.table == alias:
+                lin.indirect |= {IndirectEdge(src, target, "join", cf) for src, cf in source_cols(c)}
+            else:
                 lin.indirect.add(IndirectEdge(f"{target}.{c.name}", target, "join"))
-    return lin
+    return collapse(lin)

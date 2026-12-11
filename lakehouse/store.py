@@ -123,6 +123,15 @@ def key(e: dict[str, Any]) -> tuple[Any, ...]:
     return (e["src_id"], e["dst_id"], e["kind"], e.get("transform_type"), e["provenance"])
 
 
+REQUIRED = {
+    "raw_events": ("ingest_id", "received_at", "payload_json", "sha256", "source_ref"),
+    "entities": ("entity_id", "kind", "qualified_name", "valid_from", "recorded_at", "provenance", "source_ref"),
+    "edges": ("edge_id", "src_id", "dst_id", "kind", "valid_from", "recorded_at", "provenance", "source_ref"),
+    "observations": ("obs_id", "agent_id", "entity_id", "kind", "body_json", "recorded_at", "provenance"),
+    "access_log": ("access_id", "agent_id", "tool", "resource_id", "decision", "lineage_run_id", "ts"),
+}
+
+
 def stable_id(*parts: object) -> str:
     return hashlib.sha256("\x1f".join(str(p) for p in parts).encode("utf-8")).hexdigest()[:24]
 
@@ -169,6 +178,9 @@ class Lakehouse:
             extra = set(r) - set(schema.names)
             if extra:
                 raise ValueError(f"{name}: unknown fields {sorted(extra)}")
+            missing = [f for f in REQUIRED[name] if r.get(f) in (None, "")]
+            if missing:  # rule 4: no fact without ids, a provenance and a link to its source
+                raise ValueError(f"{name}: missing {missing}")
             if "provenance" in schema.names and r.get("provenance") not in PROVENANCE:
                 raise ValueError(f"{name}: provenance {r.get('provenance')!r} is not one of rule 5's labels")
             if name == "edges" and r.get("kind") not in EDGE_KINDS:
@@ -259,15 +271,15 @@ class Lakehouse:
             con.close()
 
     def current_edges(self, as_of: datetime | None = None, valid_at: datetime | None = None) -> list[dict[str, Any]]:
-        """Projection: per (src, dst, kind, provenance), the latest row recorded by `as_of`, if valid at `valid_at`
-        (default: the same instant)."""
+        """Projection: per key() (src, dst, kind, transform_type, provenance), the latest row recorded by `as_of`
+        (a closing row wins a tie), kept if valid at `valid_at` (default: the same instant)."""
         as_of = as_of or now()
         valid_at = valid_at or as_of
         return self.query(
             """
             select * exclude (rn) from (
                 select *, row_number() over (partition by src_id, dst_id, kind, transform_type, provenance
-                                             order by recorded_at desc, edge_id) as rn
+                                             order by recorded_at desc, valid_to is null, edge_id) as rn
                 from edges where recorded_at <= ?
             ) where rn = 1 and valid_from <= ? and (valid_to is null or valid_to > ?)
             """,
@@ -320,7 +332,7 @@ class Lakehouse:
             """
             select * exclude (rn) from (
                 select *, row_number() over (partition by kind, qualified_name, provenance
-                                             order by recorded_at desc) as rn
+                                             order by recorded_at desc, valid_to is null) as rn
                 from entities where recorded_at <= ?
             ) where rn = 1 and valid_from <= ? and (valid_to is null or valid_to > ?)
             """,
@@ -334,20 +346,21 @@ class Lakehouse:
         return self.query(
             """
             select entity_id, kind, qualified_name, attrs_json, provenance from (
-                select *, row_number() over (partition by entity_id, provenance order by recorded_at desc) as rn
+                select *, row_number() over (partition by entity_id, provenance
+                                             order by recorded_at desc, valid_to is null) as rn
                 from entities where recorded_at <= ?
-            ) where rn = 1 and (valid_to is null or valid_to > ?)
+            ) where rn = 1 and valid_from <= ? and (valid_to is null or valid_to > ?)
               and (contains(lower(qualified_name), lower(?)) or contains(lower(attrs_json), lower(?)))
             order by length(qualified_name), qualified_name limit ?
             """,
-            (as_of, as_of, text, text, limit),
+            (as_of, as_of, as_of, text, text, limit),
             entities=self.arrow("entities"),
         )
 
     def facts_for(self, entity: str, as_of: datetime | None = None) -> dict[str, list[dict[str, Any]]]:
         """Every current fact that mentions `entity` (by qualified name): entity rows and edges in or out."""
         as_of = as_of or now()
-        ents = [r for r in self.search(entity, as_of, limit=1000) if r["qualified_name"] == entity]
+        ents = [r for r in self.current_entities(as_of) if r["qualified_name"] == entity]
         edges = [e for e in self.current_edges(as_of) if entity in (e["src_id"], e["dst_id"])]
         return {"entities": ents, "edges": edges}
 

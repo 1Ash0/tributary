@@ -112,3 +112,44 @@ def test_scalar_subquery_value_and_correlation() -> None:
     assert not lin.warnings
     assert edges(lin) == {("t.a", "out.a", "identity"), ("u.v", "out.m", "aggregation")}
     assert {("u.k", "filter"), ("t.a", "filter")} <= indirect(lin)
+
+
+# ---- review 2026-12-11: regressions for bugs found by reading the engine
+
+
+def test_union_maps_by_position_not_name() -> None:
+    lin = analyze("select a, b from t union all select b, a from t", "out", S)
+    assert edges(lin) == {
+        ("t.a", "out.a", "identity"),
+        ("t.b", "out.b", "identity"),
+        ("t.b", "out.a", "identity"),
+        ("t.a", "out.b", "identity"),
+    }
+    lin = analyze("select a as x from t union all select k from u", "out", S)
+    assert edges(lin) == {("t.a", "out.x", "identity"), ("u.k", "out.x", "identity")}
+
+
+def test_nested_union_keeps_every_branch() -> None:
+    lin = analyze("select a from t union all select k from u union all select x from t", "out", S)
+    assert edges(lin) == {("t.a", "out.a", "identity"), ("u.k", "out.a", "identity"), ("t.x", "out.a", "identity")}
+
+
+def test_insert_without_column_list_uses_target_order() -> None:
+    schema = S | {"tgt": {"p": "int", "q": "int"}}
+    lin = analyze("insert into tgt select a, b from t", schema=schema)
+    assert edges(lin) == {("t.a", "tgt.p", "identity"), ("t.b", "tgt.q", "identity")}
+
+
+def test_merge_using_table_and_when_condition() -> None:
+    sql = (
+        "merge into tgt d using u s on d.k = s.k when matched and s.v <> 'x' then update set v = s.v "
+        "when not matched then insert (k, v) values (s.k, upper(s.v))"
+    )
+    lin = analyze(sql, schema=S | {"tgt": {"k": "int", "v": "text"}})
+    assert edges(lin) == {("u.v", "tgt.v", "transformation"), ("u.k", "tgt.k", "identity")}
+    assert {("u.k", "join"), ("u.v", "filter")} <= indirect(lin)
+
+
+def test_ctas_target_is_the_created_table() -> None:
+    lin = analyze("create table out2 as select a from t", schema=S)
+    assert lin.target == "out2" and edges(lin) == {("t.a", "out2.a", "identity")}

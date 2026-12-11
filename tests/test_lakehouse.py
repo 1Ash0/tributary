@@ -67,3 +67,26 @@ def test_sync_is_idempotent_and_closes_missing(lh: Lakehouse) -> None:
     assert r["closed"] == 1
     assert [x["node"] for x in lh.lineage("a", as_of=T0 + timedelta(3))] == ["b"]
     assert [x["node"] for x in lh.lineage("a", as_of=T0 + timedelta(hours=36))] == ["b", "c"]
+
+
+def test_rejects_facts_without_source_ref(lh: Lakehouse) -> None:
+    with pytest.raises(ValueError, match="source_ref"):
+        lh.append_facts(edges=[edge("a", "b") | {"source_ref": ""}])
+
+
+def test_close_in_the_same_instant_wins(lh: Lakehouse) -> None:
+    lh.append_facts(edges=[edge("a", "b")], recorded_at=T0)
+    lh.close_edges([("a", "b", "lineage_column", None, "parsed-sql")], valid_to=T0, recorded_at=T0)
+    assert lh.current_edges(as_of=T0 + timedelta(1)) == []
+
+
+def test_search_respects_valid_from(lh: Lakehouse) -> None:
+    later = T0 + timedelta(days=5)
+    lh.append_facts(
+        entities=[
+            {"kind": "column", "qualified_name": "s.t.c", "provenance": "crawled", "source_ref": "x", "valid_from": later}
+        ],
+        recorded_at=T0,
+    )
+    assert lh.search("s.t.c", as_of=T0 + timedelta(1)) == []
+    assert lh.search("s.t.c", as_of=later + timedelta(1))
