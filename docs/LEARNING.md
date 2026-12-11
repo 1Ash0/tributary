@@ -70,3 +70,4 @@ Work Claude Code did while a required gate was open (ADR-011). Newest last.
 | 2026-12-11 | M5 C9: question bank, isolation, faults, runner, stats | M5 | G09, G10, G11, G27, G28, G29, G30 |
 | 2026-12-12 | M6 C10: metadata exporter, "Proof" playground, Pages workflow | M6 | G31 |
 | 2026-12-12 | M6 C10: "Glass Estate" 3D redesign (three.js, shaders) | M6 | G31 |
+| 2026-12-12 | M6 C10: inspector, search, scoreboard, dark theme | M6 | G31 |

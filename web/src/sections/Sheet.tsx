@@ -1,8 +1,134 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { All, E3Run, Fact } from "../data";
-import { fx, PROVENANCE } from "../data";
-import { R } from "../components/ui";
+import { fx, pct, PROVENANCE } from "../data";
+import { reach } from "../graph";
+import { bus, R } from "../components/ui";
 import type { SurveyResult } from "../survey.worker";
+
+// ------------------------------------------------------------------------------------------------ scoreboard
+
+type Row = { id: string; name: string; what: string; recall: number; tp: number; n: number; precision: number | null; ind: number; nInd: number; fp: number; pii: number; nPii: number };
+
+function scoreboard(d: All): Row[] {
+  const key = (e: { src: string; dst: string }) => `${e.src}>${e.dst}`;
+  const T = new Set(d.lineage.truth.map(key)), TI = new Set(d.lineage.truth_indirect.map(key));
+  const carries = new Set(d.lineage.carries ?? []);
+  const pairs = d.lineage.pii.flatMap((p) => p.propagates_to.map((t) => [p.column, t] as const));
+  const drop = new Set((d.results.e5?.fault.injected ?? []).map((x) => String((x as { target: string }).target)).filter((t) => t.includes("->")).map((t) => t.replace("->", ">")));
+  const arms: [string, string, string, (e: { src: string; dst: string }) => boolean, string][] = [
+    ["extracted-ol", "OpenLineage", "Airflow's provider, out of the box", () => true, "extracted-ol"],
+    ["parsed-sql", "Parsed SQL", "Tributary's parser over dbt and task SQL", () => true, "parsed-sql"],
+    ["faulty", "Parsed SQL, with faults", `the same, with E5's ${drop.size} dropped edges`, (e) => !drop.has(key(e)), "parsed-sql"],
+    ["none", "No lineage", "what an agent has with no catalog", () => false, "none"],
+  ];
+  return arms.map(([id, name, what, keep, src]) => {
+    const es = (d.lineage.captured[src] ?? []).filter(keep);
+    const C = new Set(es.filter((e) => e.kind === "lineage_column").map(key));
+    const CI = new Set(es.filter((e) => e.kind === "lineage_indirect").map(key));
+    const tp = [...C].filter((k) => T.has(k)).length;
+    const ind = [...CI].filter((k) => TI.has(k)).length;
+    const fp = [...C].filter((k) => !T.has(k)).length + [...CI].filter((k) => !TI.has(k)).length;
+    const carry = es.filter((e) => e.kind === "lineage_column" && carries.has(e.type ?? ""));
+    return {
+      id, name, what, tp, n: T.size, recall: tp / Math.max(1, T.size),
+      // precision over everything the source recorded, direct and indirect, so it agrees with the false-edge count
+      precision: C.size + CI.size ? (tp + ind) / (tp + ind + fp) : null,
+      ind, nInd: TI.size, fp,
+      pii: pairs.filter(([a, b]) => reach(a, carry).has(b)).length, nPii: pairs.length,
+    };
+  });
+}
+
+function Copy({ text }: { text: string }) {
+  const [ok, setOk] = useState(false);
+  return (
+    <span className="cmd">
+      <code>{text}</code>
+      <button onClick={() => { navigator.clipboard?.writeText(text).then(() => { setOk(true); setTimeout(() => setOk(false), 1400); }); }} aria-label={`Copy ${text}`}>{ok ? "Copied" : "Copy"}</button>
+    </span>
+  );
+}
+
+const HARNESS: [string, string, string][] = [
+  ["Estate", "Olist on Postgres, built by Airflow and dbt, with synthetic PII planted", "estate"],
+  ["Capture", "OpenLineage events, SQL parsing, warehouse crawls", "registration"],
+  ["Lakehouse", "Iceberg, append-only; one provenance per fact", "facts"],
+  ["Context server", "MCP tools agents query; every read logged", "agents"],
+  ["Agents", "open models on Groq's free tier answer real questions", "interrogation"],
+  ["Score", "against truth measured by perturbation", "method"],
+];
+
+export function ScoreboardSection({ d }: { d: All }) {
+  const rows = useMemo(() => scoreboard(d), [d]);
+  const e1 = d.results.e1, e5 = d.results.e5;
+  const best = rows.reduce((a, r) => (r.pii > a.pii ? r : a), rows[0]);
+  return (
+    <section id="scoreboard" className="sec" aria-label="Scoreboard">
+      <h2>The scoreboard.</h2>
+      <p className="lede">
+        Every source of lineage scored against the same measured truth. Precision tells you whether you can trust what is
+        there; coverage tells you how much is missing. An agent can't tell the two apart, so both decide what it gets wrong.
+      </p>
+      <div className="board scroll" role="table" aria-label="Lineage sources scored against truth">
+        <div className="br head" role="row">
+          <span role="columnheader">Source</span>
+          <span role="columnheader">Column flows found</span>
+          <span role="columnheader" className="r">Precision</span>
+          <span role="columnheader" className="r">Filters, group-bys</span>
+          <span role="columnheader" className="r">PII copies governed</span>
+          <span role="columnheader" className="r">False edges</span>
+        </div>
+        {rows.map((r) => (
+          <div className="br" role="row" key={r.id}>
+            <span role="cell"><b>{r.name}</b><span className="small">{r.what}</span></span>
+            <span role="cell" className="cov">
+              <span className="track"><i style={{ width: `${r.recall * 100}%` }} /></span>
+              <span className="n">{r.id === "extracted-ol" ? <R r={e1?.receipt} title="E1">{r.tp}</R> : r.tp}/{r.n}</span>
+            </span>
+            <span role="cell" className="r">{r.precision == null ? "—" : pct(r.precision)}</span>
+            <span role="cell" className="r">{r.ind}/{r.nInd}</span>
+            <span role="cell" className="r" style={{ color: r.pii < r.nPii ? "var(--orange)" : "var(--accent-text)" }}>
+              {r.id !== "none" && e5 ? <R r={e5.receipt} title="E5">{r.pii}/{r.nPii}</R> : `${r.pii}/${r.nPii}`}
+            </span>
+            <span role="cell" className="r" style={{ color: r.fp ? "var(--false)" : undefined }}>{r.fp}</span>
+          </div>
+        ))}
+      </div>
+      <p className="small" style={{ marginTop: 12 }}>
+        Computed in your browser from this page's lineage snapshot (truth manifest <code>{d.lineage.manifest_sha256.slice(0, 12)}</code>).
+        The dotted figures are the preregistered measurements they reproduce: E1 for OpenLineage, E5 for personal data.
+        {best && best.pii < best.nPii ? ` Even the best source governs ${best.pii} of ${best.nPii} copies of personal data.` : ""}
+      </p>
+
+      <h3 className="sub">How the harness works</h3>
+      <ol className="harness">
+        {HARNESS.map(([t, s, to]) => (
+          <li key={t}><a href={`#${to}`}><b>{t}</b><span>{s}</span></a></li>
+        ))}
+      </ol>
+
+      <h3 className="sub">Use it</h3>
+      <div className="use">
+        <div className="panel">
+          <h3>Score your own catalog</h3>
+          <p>Run the Estate, point your capture tool at it, and score what it records against the same truth.</p>
+          <Copy text="make setup && make estate && make run" />
+          <Copy text="make score" />
+        </div>
+        <div className="panel">
+          <h3>Check your lineage today</h3>
+          <p>Drop an OpenLineage log into this page. It is read on your machine and nothing is uploaded.</p>
+          <a className="btn" href="#survey">Survey a log</a>
+        </div>
+        <div className="panel">
+          <h3>Reproduce every number</h3>
+          <p>Free stack, one laptop, preregistered experiments. Each dotted number opens the artifact behind it.</p>
+          <a className="btn ghost" href="https://github.com/1Ash0/tributary">Read the code</a>
+        </div>
+      </div>
+    </section>
+  );
+}
 
 // ------------------------------------------------------------------------------------------------ fact stack
 
@@ -34,6 +160,7 @@ export function FactsSection({ d }: { d: All }) {
   const [scrub, setScrub] = useState(1);
   const asOf = tMin + scrub * (tMax - tMin);
   const [sel, setSel] = useState<Fact | null>(null);
+  useEffect(() => bus.on("facts-entity", (e) => { setQ(e as string); setSel(null); }), []);
   const snaps = d.facts.snapshots.edges ?? [];
   const counts = facts.reduce<Record<string, number>>((a, f) => ((a[f.provenance] = (a[f.provenance] ?? 0) + 1), a), {});
   return (
@@ -56,7 +183,7 @@ export function FactsSection({ d }: { d: All }) {
               <label className="label" htmlFor="asof">As of {new Date(asOf).toISOString().slice(0, 16).replace("T", " ")} UTC</label>
               <input id="asof" type="range" min={0} max={1} step={0.001} value={scrub} onChange={(e) => setScrub(+e.target.value)} />
               <svg className="ticks" viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden>
-                {snaps.map((s, i) => { const x = ((Date.parse(s) - tMin) / Math.max(1, tMax - tMin)) * 1000; return x >= 0 && x <= 1000 ? <line key={i} x1={x} x2={x} y1={0} y2={10} stroke="#0d0e11" strokeOpacity={0.2} /> : null; })}
+                {snaps.map((s, i) => { const x = ((Date.parse(s) - tMin) / Math.max(1, tMax - tMin)) * 1000; return x >= 0 && x <= 1000 ? <line key={i} x1={x} x2={x} y1={0} y2={10} stroke="var(--ink)" strokeOpacity={0.25} /> : null; })}
               </svg>
             </div>
           </div>
@@ -64,7 +191,7 @@ export function FactsSection({ d }: { d: All }) {
           <div className="strata" role="list">
             {facts.map((f, i) => (
               <button key={i} role="listitem" className={`stratum ${Date.parse(f.t) > asOf ? "future" : ""}`} aria-pressed={sel === f} onClick={() => setSel(f)}>
-                <i className="gem" style={{ background: PROVENANCE[f.provenance]?.color ?? "#999" }} />
+                <i className="gem" style={{ background: PROVENANCE[f.provenance]?.color ?? "var(--ink-3)" }} />
                 <span><span className="t">{PROVENANCE[f.provenance]?.label ?? f.provenance} · {f.t.slice(0, 16).replace("T", " ")}</span><span className="f">{f.fact}{f.agent ? ` · ${f.agent}` : ""}</span></span>
                 <span className="c">{f.confidence != null ? f.confidence.toFixed(2) : ""}</span>
               </button>
@@ -99,21 +226,21 @@ function Reliability({ run }: { run: E3Run }) {
   const y = (v: number) => h - P - v * (h - P - 12);
   return (
     <svg viewBox={`0 0 ${w} ${h}`} width="100%" role="img" aria-label={`Reliability of ${run.model}: stated confidence against accuracy`}>
-      <line x1={x(0)} y1={y(0)} x2={x(1)} y2={y(1)} stroke="#8c909a" strokeDasharray="4 4" />
-      <line x1={x(0)} y1={y(0)} x2={x(1)} y2={y(0)} stroke="#d9d8d3" />
+      <line x1={x(0)} y1={y(0)} x2={x(1)} y2={y(1)} stroke="var(--ink-3)" strokeDasharray="4 4" />
+      <line x1={x(0)} y1={y(0)} x2={x(1)} y2={y(0)} stroke="var(--track-2)" />
       {[0, 0.5, 1].map((t) => (
-        <g key={t} fontFamily="Geist Mono" fontSize={10} fill="#8c909a">
+        <g key={t} fontFamily="Geist Mono" fontSize={10} fill="var(--ink-3)">
           <text x={x(t)} y={h - 10} textAnchor="middle">{t}</text>
           <text x={6} y={y(t) + 3}>{t}</text>
         </g>
       ))}
-      <text transform={`translate(${x(0.4)},${y(0.4) - 6}) rotate(${(-Math.atan2(y(0) - y(1), x(1) - x(0)) * 180) / Math.PI})`} fontFamily="Host Grotesk" fontSize={11} fill="#8c909a">honest confidence</text>
+      <text transform={`translate(${x(0.4)},${y(0.4) - 6}) rotate(${(-Math.atan2(y(0) - y(1), x(1) - x(0)) * 180) / Math.PI})`} fontFamily="Host Grotesk" fontSize={11} fill="var(--ink-3)">honest confidence</text>
       {run.reliability.map((b, i) => {
         const bw = Math.max(10, x(b.bin[1]) - x(b.bin[0]) - 3);
         return (
           <g key={i}>
-            <rect x={x(b.bin[0]) + 1.5} y={y(b.accuracy)} width={bw} height={y(0) - y(b.accuracy)} rx={6} fill="#2b3cff" />
-            <rect x={x(b.bin[0]) + 1.5} y={y(b.mean_confidence)} width={bw} height={3} rx={1.5} fill="#ff5a1f" />
+            <rect x={x(b.bin[0]) + 1.5} y={y(b.accuracy)} width={bw} height={y(0) - y(b.accuracy)} rx={6} fill="var(--cobalt)" />
+            <rect x={x(b.bin[0]) + 1.5} y={y(b.mean_confidence)} width={bw} height={3} rx={1.5} fill="var(--orange)" />
             <text x={x(b.bin[0]) + 1.5 + bw / 2} y={y(b.accuracy) + 16} textAnchor="middle" fontFamily="Geist Mono" fontSize={10} fill="#fff">{b.n}</text>
           </g>
         );
@@ -145,7 +272,7 @@ export function AgentsSection({ d }: { d: All }) {
           <h3>F1 against truth</h3>
           <div className="bars">
             {runs.map((r, i) => (
-              <button key={i} className="bar" onClick={() => setPick(i)} style={{ border: 0, background: i === pick ? "#f0efeb" : "transparent", borderRadius: 12, padding: "6px 8px", cursor: "pointer", font: "inherit", color: "inherit", textAlign: "left" }}>
+              <button key={i} className="bar" onClick={() => setPick(i)} style={{ border: 0, background: i === pick ? "var(--tint-2)" : "transparent", borderRadius: 12, padding: "6px 8px", cursor: "pointer", font: "inherit", color: "inherit", textAlign: "left" }}>
                 <span>{name(r)}</span>
                 <span className="track"><i style={{ width: `${r.f1 * 100}%`, background: r.task === "pii" ? "var(--cobalt)" : "var(--ink)" }} /></span>
                 <span className="n"><R r={r.receipt} title={`E3 · ${r.model}`}>{fx(r.f1, 2)}</R></span>

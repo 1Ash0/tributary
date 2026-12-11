@@ -86,14 +86,14 @@ export async function loadAll(): Promise<All> {
 }
 
 export const PROVENANCE: Record<string, { color: string; label: string }> = {
-  declared: { color: "#17161a", label: "declared" },
-  "extracted-ol": { color: "#ff48b0", label: "extracted from OpenLineage" },
-  "parsed-sql": { color: "#0078bf", label: "parsed from SQL" },
-  "query-log": { color: "#6b5bd2", label: "query log" },
-  runtime: { color: "#8a8377", label: "runtime (agent access)" },
-  crawled: { color: "#b9ab8f", label: "crawled from the warehouse" },
-  "agent-suggested": { color: "#e8b800", label: "suggested by an agent" },
-  "human-approved": { color: "#2c7a3f", label: "approved by a human" },
+  declared: { color: "#7a7f8c", label: "declared" },
+  "extracted-ol": { color: "#3e8bff", label: "extracted from OpenLineage" },
+  "parsed-sql": { color: "#2b3cff", label: "parsed from SQL" },
+  "query-log": { color: "#8a5cff", label: "query log" },
+  runtime: { color: "#9aa6b8", label: "runtime (agent access)" },
+  crawled: { color: "#c9b48a", label: "crawled from the warehouse" },
+  "agent-suggested": { color: "#ffb000", label: "suggested by an agent" },
+  "human-approved": { color: "#18a058", label: "approved by a human" },
 };
 
 export const pct = (x: number | null | undefined, d = 0) => (x == null ? "—" : `${(x * 100).toFixed(d)}%`);

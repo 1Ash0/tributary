@@ -36,6 +36,10 @@ export const SHEATH = {
     uniform float uDim;
     uniform float uMode;
     uniform vec3 uCobalt;
+    uniform vec3 uBody;      // theme: glass body, refractive rim, highlight tint, base opacity
+    uniform vec3 uRim;
+    uniform vec3 uHi;
+    uniform float uBase;
     varying float vT;
     varying float vFalse;
     varying float vInd;
@@ -57,11 +61,10 @@ export const SHEATH = {
       if (vFalse > 0.5) vis *= step(0.5, vS.g);       // a false edge exists only while it is captured
       if (vInd > 0.5 && fract(vT * 26.0) > 0.55) discard; // indirect flows (filters, group-bys) are dotted
       if (vis < 0.01) discard;
-      vec3 rim = mix(vec3(0.22, 0.27, 0.36), uCobalt, 0.45 * known);
-      vec3 body = vec3(0.80, 0.85, 0.92);
-      vec3 col = mix(body, rim, fres) + spec * 1.4;
-      col = mix(col, vec3(0.08, 0.09, 0.12), vS.b * 0.55 * step(uMode, 1.5));
-      float a = (0.28 + 0.7 * fres + spec + vS.b * 0.4) * vis * uDim;
+      vec3 rim = mix(uRim, uCobalt, 0.45 * known);
+      vec3 col = mix(uBody, rim, fres) + spec * 1.4;
+      col = mix(col, uHi, vS.b * 0.55 * step(uMode, 1.5));
+      float a = (uBase + 0.7 * fres + spec + vS.b * 0.4) * vis * uDim;
       gl_FragColor = vec4(col, clamp(a, 0.0, 1.0));
       #include <colorspace_fragment>
     }

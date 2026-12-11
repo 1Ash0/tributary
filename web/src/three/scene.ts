@@ -6,9 +6,18 @@ import type { All } from "../data";
 import { buildModel, captured, type Fibre, type Model, type Source } from "./model";
 import { BEAM, CORE, SHEATH } from "./shaders";
 
-export type Chapter = "cover" | "estate" | "registration" | "xray" | "blast" | "facts" | "agents" | "interrogation" | "survey" | "method";
+export type Chapter = "cover" | "estate" | "registration" | "xray" | "blast" | "scoreboard" | "facts" | "agents" | "interrogation" | "survey" | "method";
 
 export const COLORS = { bg: "#ecebe7", ink: "#0d0e11", cobalt: "#2b3cff", orange: "#ff5a1f", false: "#ff2e7a" };
+
+export type Theme = "light" | "dark";
+/** Per-theme stage settings. Dark is a graphite studio at night: same objects, lower key light, brighter glass rims. */
+const THEMES = {
+  light: { bg: "#ecebe7", shadow: ["#2a2f3a", 0.16], hemi: 0.55, env: 0.85, exposure: 1.05, mart: "#121318", port: "#7d8594", line: "#9aa2b0",
+    body: [0.8, 0.85, 0.92], rim: [0.22, 0.27, 0.36], hi: [0.08, 0.09, 0.12], base: 0.28, ink: "#22252d", cobalt: "#2b3cff" },
+  dark: { bg: "#111215", shadow: ["#000000", 0.6], hemi: 0.22, env: 0.6, exposure: 1.0, mart: "#2a2d36", port: "#a3abb9", line: "#4b515d",
+    body: [0.3, 0.36, 0.47], rim: [0.78, 0.85, 0.98], hi: [0.55, 0.6, 0.95], base: 0.16, ink: "#eceef3", cobalt: "#5466ff" },
+} as const;
 
 const SCHEMA: Record<string, THREE.MeshPhysicalMaterialParameters> = {
   raw: { color: "#f6f4ef", roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.14 },
@@ -72,6 +81,12 @@ export class EstateScene {
   private disposed = false;
   private overCanvas = false;
   private paused = false;
+  private inspect: string | null = null;
+  private hemi!: THREE.HemisphereLight;
+  private floorMat!: THREE.ShadowMaterial;
+  private mats = new Map<string, THREE.MeshPhysicalMaterial>();
+  private portMat!: THREE.MeshPhysicalMaterial;
+  private lineMat!: THREE.LineDashedMaterial;
 
   constructor(private canvas: HTMLCanvasElement, private overlay: HTMLElement, private d: All, private events: SceneEvents = {}) {
     this.motion = !matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -92,7 +107,8 @@ export class EstateScene {
     this.scene.environmentIntensity = 0.85;
     pm.dispose();
 
-    this.scene.add(new THREE.HemisphereLight("#ffffff", "#cfd3da", 0.55));
+    this.hemi = new THREE.HemisphereLight("#ffffff", "#cfd3da", 0.55);
+    this.scene.add(this.hemi);
     const sun = new THREE.DirectionalLight("#ffffff", 1.7);
     const [cx, , cz] = this.model.centre;
     sun.position.set(cx - S * 0.25, S * 0.7, cz + S * 0.35);
@@ -105,7 +121,7 @@ export class EstateScene {
     sun.shadow.bias = -0.0004;
     this.scene.add(sun, sun.target);
 
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(S * 8, S * 8), new THREE.ShadowMaterial({ color: "#2a2f3a", opacity: 0.16 }));
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(S * 8, S * 8), (this.floorMat = new THREE.ShadowMaterial({ color: "#2a2f3a", opacity: 0.16 })));
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     this.scene.add(floor);
@@ -132,6 +148,10 @@ export class EstateScene {
       uFalseCol: { value: new THREE.Color(COLORS.false) },
       uDye: { value: new THREE.Color(COLORS.orange) },
       uInk: { value: new THREE.Color("#22252d") },
+      uBody: { value: new THREE.Color() },
+      uRim: { value: new THREE.Color() },
+      uHi: { value: new THREE.Color() },
+      uBase: { value: 0.28 },
     };
     this.sheath = new THREE.ShaderMaterial({ ...SHEATH, uniforms, transparent: true, depthWrite: false });
     this.core = new THREE.ShaderMaterial({ ...CORE, uniforms });
@@ -155,6 +175,7 @@ export class EstateScene {
     const [x, , z] = this.model.centre;
     this.lensPos.set(x, 0, z);
     this.lensGoal.copy(this.lensPos);
+    this.setTheme(document.documentElement.dataset.theme === "dark" ? "dark" : "light");
     this.pose(true);
     this.applySource(true);
 
@@ -170,10 +191,10 @@ export class EstateScene {
   // ------------------------------------------------------------------------------------------------ build
 
   private buildSlabs() {
-    const mats = new Map<string, THREE.MeshPhysicalMaterial>();
+    const mats = this.mats;
     const portGeo = new THREE.CylinderGeometry(0.045, 0.045, 0.03, 12);
     const total = [...this.model.slabs.values()].reduce((a, s) => a + s.cols.length, 0);
-    const ports = new THREE.InstancedMesh(portGeo, new THREE.MeshPhysicalMaterial({ color: "#7d8594", roughness: 0.3, metalness: 0.6 }), total);
+    const ports = new THREE.InstancedMesh(portGeo, (this.portMat = new THREE.MeshPhysicalMaterial({ color: "#7d8594", roughness: 0.3, metalness: 0.6 })), total);
     const m = new THREE.Matrix4();
     let k = 0;
     for (const s of this.model.slabs.values()) {
@@ -199,7 +220,7 @@ export class EstateScene {
 
   private buildFiles() {
     const glass = new THREE.MeshPhysicalMaterial({ color: "#ffffff", transmission: 1, thickness: 0.8, roughness: 0.12, ior: 1.4, clearcoat: 1 });
-    const lineMat = new THREE.LineDashedMaterial({ color: "#9aa2b0", dashSize: 0.25, gapSize: 0.18 });
+    const lineMat = (this.lineMat = new THREE.LineDashedMaterial({ color: "#9aa2b0", dashSize: 0.25, gapSize: 0.18 }));
     for (const f of this.model.files) {
       const box = new THREE.Mesh(new RoundedBoxGeometry(1.1, 0.7, 1.5, 4, 0.12), glass);
       box.position.set(f.x, 0.35, f.z);
@@ -323,6 +344,35 @@ export class EstateScene {
     if (!p) this.clock.getDelta();
   }
 
+  setTheme(t: Theme) {
+    const T = THEMES[t];
+    const bg = new THREE.Color(T.bg);
+    this.scene.background = bg;
+    (this.scene.fog as THREE.Fog).color = bg;
+    this.floorMat.color.set(T.shadow[0]);
+    this.floorMat.opacity = T.shadow[1];
+    this.hemi.intensity = T.hemi;
+    this.scene.environmentIntensity = T.env;
+    this.renderer.toneMappingExposure = T.exposure;
+    this.mats.get("mart")?.color.set(T.mart);
+    this.portMat.color.set(T.port);
+    this.lineMat?.color.set(T.line);
+    const u = this.sheath.uniforms;
+    u.uBody.value.setRGB(...T.body);
+    u.uRim.value.setRGB(...T.rim);
+    u.uHi.value.setRGB(...T.hi);
+    u.uBase.value = T.base;
+    u.uInk.value.set(T.ink);
+    u.uCobalt.value.set(T.cobalt);
+  }
+
+  /** Open a table in the inspector: the camera frames it and its fibres light up, in any chapter. */
+  setInspect(id: string | null) {
+    this.inspect = id && this.model.slabs.has(id) ? id : null;
+    this.applySource(false);
+    this.pose(false);
+  }
+
   setSource(s: Source) { this.source = s; this.applySource(false); }
   setLens(on: boolean) { this.lensWanted = on; }
   get lensEnabled() { return this.lensWanted; }
@@ -395,7 +445,7 @@ export class EstateScene {
   /** Recompute targets from chapter, source and focus. `refill` restarts the core sweep from empty. */
   private applySource(refill: boolean) {
     if (this.pii && this.chapter === "blast") return;
-    const fx = this.focus;
+    const fx = this.inspect ?? this.focus;
     const order = (f: Fibre) => (this.model.slabs.get(f.srcDs)?.depth ?? 0) * 0.18 + ((f.i * 13) % 7) * 0.03;
     for (const f of this.model.fibres) {
       const o = f.i * 4;
@@ -420,6 +470,17 @@ export class EstateScene {
     const far = Math.min(2.1, Math.max(1, 1.45 / aspect));
     let pos: THREE.Vector3, tgt: THREE.Vector3;
     const slab = (id: string | null) => (id ? this.model.slabs.get(id) : undefined);
+    const ins = slab(this.inspect);
+    if (ins) {
+      // the inspector covers the right of the screen (the bottom on phones): keep the table left of it
+      const phone = innerWidth < 720;
+      tgt = new THREE.Vector3(ins.x + (phone ? 0 : 2.4), ins.y, ins.z + (phone ? 4 : 1));
+      pos = tgt.clone().add(new THREE.Vector3(-8, 21, 25).multiplyScalar(far));
+      this.wantPos.copy(pos);
+      this.wantTgt.copy(tgt);
+      if (snap || !this.motion) { this.camPos.copy(pos); this.camTgt.copy(tgt); }
+      return;
+    }
     switch (this.chapter) {
       case "cover":
         tgt = C.clone().add(new THREE.Vector3(-S * 0.16, -1.5, S * 0.02));
@@ -486,7 +547,8 @@ export class EstateScene {
     if (!this.pii && this.chapter !== "estate") {
       for (const f of this.model.fibres) {
         const touch = id && (f.srcDs === id || f.dstDs === id);
-        this.tgt[f.i * 4 + 2] = touch ? 0.9 : this.focus && (f.srcDs === this.focus || f.dstDs === this.focus) ? 0.6 : 0;
+        const fx = this.inspect ?? this.focus;
+        this.tgt[f.i * 4 + 2] = touch ? 0.9 : fx && (f.srcDs === fx || f.dstDs === fx) ? 0.6 : 0;
       }
     }
   }
@@ -573,13 +635,13 @@ export class EstateScene {
     else if (this.motion) this.lensGoal.set(cx + Math.sin(this.time * 0.23) * S * 0.28, 0, cz + Math.sin(this.time * 0.31) * S * 0.18);
     this.lensPos.x = damp(this.lensPos.x, this.lensGoal.x, 6, dt);
     this.lensPos.z = damp(this.lensPos.z, this.lensGoal.z, 6, dt);
-    this.lensOn = damp(this.lensOn, this.lensWanted ? 1 : 0, 6, dt);
+    this.lensOn = damp(this.lensOn, this.lensWanted && !this.inspect ? 1 : 0, 6, dt);
     this.lens.position.set(this.lensPos.x, 0, this.lensPos.z);
     this.lens.scale.setScalar(Math.max(0.001, this.lensOn));
     this.lens.visible = this.lensOn > 0.01;
     this.sheath.uniforms.uLens.value.set(this.lensPos.x, this.lensPos.z, 3.4 * this.lensOn);
     this.sheath.uniforms.uLensOn.value = this.lensOn;
-    this.dim = damp(this.dim, ["agents", "interrogation", "survey", "method"].includes(this.chapter) ? 0.55 : 1, 3, dt);
+    this.dim = damp(this.dim, ["scoreboard", "agents", "interrogation", "survey", "method"].includes(this.chapter) ? 0.55 : 1, 3, dt);
     this.sheath.uniforms.uDim.value = this.dim;
 
     // guard rings around the columns personal data reaches
@@ -614,9 +676,12 @@ export class EstateScene {
       this.hoverLabel.style.opacity = "1";
       this.hoverLabel.style.transform = `translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px)`;
       const rows = this.d.estate.row_counts[s.id];
-      this.hoverLabel.innerHTML = "<b></b><span></span>";
-      this.hoverLabel.querySelector("b")!.textContent = s.id;
-      this.hoverLabel.querySelector("span")!.textContent = `${s.cols.length} columns${rows != null ? ` · ${rows.toLocaleString("en")} rows` : ""}`;
+      if (this.hoverLabel.dataset.id !== s.id) {
+        this.hoverLabel.dataset.id = s.id;
+        this.hoverLabel.innerHTML = "<b></b><span></span><em>Click to inspect</em>";
+        this.hoverLabel.querySelector("b")!.textContent = s.id;
+        this.hoverLabel.querySelector("span")!.textContent = `${s.cols.length} columns${rows != null ? ` · ${rows.toLocaleString("en")} rows` : ""}`;
+      }
     } else this.hoverLabel.style.opacity = "0";
   }
 

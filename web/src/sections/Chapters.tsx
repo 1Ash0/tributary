@@ -15,10 +15,16 @@ export function Cover({ d }: { d: All }) {
         <h1>When the context lies.</h1>
         <p className="lede">
           Data agents answer from metadata: lineage, tags, glossary links. Tributary runs a real company on real Airflow,
-          captures that metadata the way production tools do, and measures how often it is wrong.{" "}
+          captures that metadata the way production tools do, and measures how often it is wrong. It is for anyone
+          choosing a catalog, building a context layer, or pointing an agent at one.{" "}
           <strong>Every glass fibre is a column that really feeds another. The lit ones are the few the catalog knows.</strong>
         </p>
-        <div className="hint"><i />Move your cursor: inside the lens is the warehouse as the catalog believes it is.</div>
+        <div className="ctas">
+          <a className="btn" href="#estate">Start the tour <span aria-hidden>↓</span></a>
+          <a className="btn ghost" href="#scoreboard">See the scoreboard</a>
+          <button className="btn ghost" onClick={() => bus.emit("search")}>Search the Estate <kbd>⌘K</kbd></button>
+        </div>
+        <div className="hint"><i />{matchMedia("(hover: hover)").matches ? "Move your cursor: inside the lens is the warehouse as the catalog believes it is. Click any table to inspect it." : "Inside the drifting lens is the warehouse as the catalog believes it is. Tap a table to inspect it."}</div>
       </div>
       <div className="figs">
         <div className="fig">
@@ -72,6 +78,7 @@ export function EstateChapter({ d }: { d: All }) {
         <div className="now" ref={now} />
         <div className="row" style={{ marginBottom: 0 }}>
           <button className="btn" onClick={() => scene?.replay()}>Replay the run</button>
+          <button className="btn ghost" onClick={() => bus.emit("search")}>Find a table</button>
           <R r={d.estate.run.receipt} title="run record"><span className="small">run record</span></R>
         </div>
       </div>
@@ -154,6 +161,7 @@ export function XRayChapter({ d }: { d: All }) {
   const [model, setModel] = useState(models.includes("mart.monthly_kpis") ? "mart.monthly_kpis" : models[0]);
   const [col, setCol] = useState<string | null>(null);
   useEffect(() => bus.on("pick", (id) => { if (d.estate.sql[id as string]) { setModel(id as string); setCol(null); } }), [d]);
+  useEffect(() => bus.on("xray-model", (id) => { if (d.estate.sql[id as string]) { setModel(id as string); setCol(null); } }), [d]);
   const active = useRef(false);
   useEffect(() => bus.on("chapter", (c) => { active.current = c === "xray"; if (active.current) scene?.setFocus(model); }), [scene, model]);
   useEffect(() => { if (active.current) scene?.setFocus(model); }, [scene, model]);
@@ -171,7 +179,7 @@ export function XRayChapter({ d }: { d: All }) {
     const p = new Set(mine.filter((e) => e.dst === `${model}.${c}`).map((e) => e.src));
     if ([...t].some((s) => !p.has(s))) return "var(--glass)";
     if ([...p].some((s) => !t.has(s))) return "var(--false)";
-    return t.size ? "var(--cobalt)" : "#d9d8d3";
+    return t.size ? "var(--cobalt)" : "var(--track-2)";
   };
   const parts = d.estate.sql[model].split(/([A-Za-z_][A-Za-z0-9_]*)/);
   return (
@@ -233,6 +241,7 @@ export function BlastChapter({ d }: { d: All }) {
   const scene = useScene();
   const e5 = d.results.e5;
   const [pii, setPii] = useState(d.lineage.pii[0]?.column ?? "");
+  useEffect(() => bus.on("pii-col", (c) => setPii(c as string)), []);
   const [arm, setArm] = useState<Arm>("extracted-ol");
   const injected = useMemo(() => (e5?.fault.injected ?? []).map((x) => String((x as { target: string }).target)).filter((t) => t.includes("->")), [e5]);
   const [dropN, setDropN] = useState(injected.length);

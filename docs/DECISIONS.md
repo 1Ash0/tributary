@@ -373,3 +373,24 @@ Alternatives considered: keep SVG and restyle it (rejected by the owner as still
 a force layout in WebGL (the usual glowing-network look the owner ruled out, and layout that changes between visits).
 Consequences: the site needs WebGL2 for the full experience and weighs ~210 KB gzipped of script. Slab and fibre
 positions come from the lineage depth, so the layout is the same on every visit and the same for every reader.
+
+## ADR-029: C10 playground as a product: inspector, search, scoreboard, and a dark theme
+Date: 2026-12-12
+Status: accepted (owner asked for better navigation, a dark mode and a product angle on top of ADR-028)
+Context: the Glass Estate told the story but gave a visitor no way to ask their own question of it, and no clear next
+step. Benchmark sites that people return to (ARC Prize, SWE-bench) lead with a scoreboard, let visitors try a task,
+and say how to take part.
+Decision:
+1. Table inspector: clicking any slab, or choosing a table or column in search, opens a panel that frames the table in
+   3D and shows what each capture source knows about flows into it, per-column status, and impact analysis ("if this
+   column changes, what breaks?") as truth against OpenLineage and parsed SQL. State is in the URL (`?table=&col=`).
+2. Search (Ctrl/⌘ K, `/`): every chapter, table, column and action in one box; personal-data columns are marked.
+3. Scoreboard: each lineage source (OpenLineage, parsed SQL, parsed SQL with E5's faults, none) scored in the browser
+   from the snapshot; the OpenLineage and personal-data figures carry E1 and E5 receipts and reproduce them exactly.
+   It is followed by how the harness works and three ways to use it (score a catalog, survey a log, reproduce).
+4. Dark theme ("graphite studio"): the same objects under a low key light; follows the system setting until the
+   visitor picks one (`T`), set before first paint so there is no flash. The 3D scene switches with it.
+5. Navigation: chapters are grouped into the story (3D) and the evidence (sheet), a progress line sits under the nav,
+   a "next" pill moves through the story, and `?` lists the shortcuts.
+Consequences: computed-in-browser scores are labelled as such and tied to the manifest hash; nothing on the page is a
+new measurement.
