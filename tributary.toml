@@ -48,4 +48,4 @@ compose_service = "warehouse"
 
 [audit]
 # Data cards DQ1 checks: every source the Estate uses so far. Add a card here when a source joins the Estate.
-cards = ["docs/data_cards/olist.md", "docs/data_cards/faker.md"]
+cards = ["docs/data_cards/olist.md", "docs/data_cards/faker.md", "docs/data_cards/estate-derived.md"]

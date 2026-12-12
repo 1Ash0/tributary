@@ -79,6 +79,11 @@ All gates must pass before any experiment runs. Failures block, they don't warn.
 | DQ11 determinism | Same seed and inputs produce identical hashes for Estate data, manifest and question bank |
 | DQ12 annotation quality | T1 labels meet the agreement thresholds in §5 |
 
+DQ3 to DQ6 also cover the derived layer (staging and marts): exact null counts, declared grains, foreign keys between
+marts, exact row counts, row rules with pinned exceptions, and reconciliations that pin metric definitions across
+tables. Declarations: `estate/checks/derived.yaml`; card: `docs/data_cards/estate-derived.md`. DQ11 rebuilds the
+derived layer twice in a scratch database (ADR-027).
+
 ## 5. Annotation protocol (T1)
 - Guidelines in `docs/annotation/GUIDELINES.md`, written before labelling starts. Include worked examples and edge cases (`SELECT *`, CTE shadowing, `CASE`, window functions, `MERGE`).
 - Unit of annotation: one column-level lineage edge with transformation type.

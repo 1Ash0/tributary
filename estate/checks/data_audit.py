@@ -29,6 +29,7 @@ import psycopg
 import yaml
 from psycopg import sql
 
+from estate.checks import derived_quality
 from estate.checks.annotation import dq12_problems
 from estate.checks.build_determinism import check as build_check
 from estate.checks.determinism import COVERS, PENDING, fingerprint_in_subprocess
@@ -131,6 +132,14 @@ def dq1(ctx: Context) -> GateResult:
     return r
 
 
+def add_derived(ctx: Context, r: GateResult) -> None:
+    """The same gate on the staging and mart tables, from estate/checks/derived.yaml (read only)."""
+    assert ctx.conn is not None, "this gate needs the warehouse"
+    problems, metrics = derived_quality.gate(ctx.conn, path_of(ctx.cfg, "spec_dir"), r.gate)
+    r.problems += problems
+    r.metrics["derived"] = metrics
+
+
 # --------------------------------------------------------------------------- DQ2 schema + lossless load
 
 
@@ -225,6 +234,7 @@ def dq3(ctx: Context) -> GateResult:
                 r.problems.append(f"{f['table']}.{c}: {empties} empty strings (quoted empty fields were not expected)")
         r.metrics[f["table"]] = stats
     pii_checks(ctx, r)
+    add_derived(ctx, r)
     return r
 
 
@@ -250,6 +260,7 @@ def dq4(ctx: Context) -> GateResult:
         if dupes or nulls:
             r.problems.append(f"{f['table']} key {pk}: {dupes} duplicate groups, {nulls} null keys")
     pii_checks(ctx, r)
+    add_derived(ctx, r)
     return r
 
 
@@ -282,6 +293,7 @@ def dq5(ctx: Context) -> GateResult:
         if nulls > fk.get("null_children", 0):
             r.problems.append(f"{key}: {nulls} null children > declared {fk.get('null_children', 0)}")
     pii_checks(ctx, r)
+    add_derived(ctx, r)
     return r
 
 
@@ -317,6 +329,7 @@ def dq6(ctx: Context) -> GateResult:
                 r.problems.append(f"{f['table']}.{c}: values not allowed by the spec: {extra}")
         r.metrics[f["table"]] = m
     pii_checks(ctx, r)
+    add_derived(ctx, r)
     return r
 
 

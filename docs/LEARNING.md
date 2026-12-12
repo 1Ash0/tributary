@@ -69,3 +69,4 @@ Work Claude Code did while a required gate was open (ADR-011). Newest last.
 | 2026-12-11 | M4 C8: context MCP server with audit, lineage and OTel | M4 | G25, G26 |
 | 2026-12-11 | M5 C9: question bank, isolation, faults, runner, stats | M5 | G09, G10, G11, G27, G28, G29, G30 |
 | 2026-12-12 | M1 C1: DQ11 extended to staging, marts and the question bank (scratch-database builds) | M1 | G04, G09 |
+| 2026-12-12 | M1 C1: DQ3 to DQ6 on the derived layer (nulls, grains, foreign keys, rows, rules, reconciliations); estate-derived data card | M1 | G04, G09 |

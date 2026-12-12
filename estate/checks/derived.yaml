@@ -1,0 +1,201 @@
+# Declared quality of the Estate's staging and mart tables: DQ3, DQ4, DQ5 and DQ6 on the derived layer.
+# Data card: docs/data_cards/estate-derived.md. Grains come from estate/spec/models.yaml and are not repeated here.
+#
+# Kept outside estate/spec/ on purpose: the truth manifest hashes every spec file, and these are checks, not truth.
+# Measured read-only from the warehouse on 2026-12-12 (commit 3ffca75); every derived table is a deterministic
+# function of the pinned raw files (DQ11), so counts are exact, not bounds. A changed count means a model changed.
+#
+# rows:    exact row count; omitted for append-only tables, which gain a row per run.
+# nulls:   exact null count per column; a column not listed must have none.
+# rules:   SQL boolean per row; a NULL result passes (nulls are checked above). `allowed` pins a known number of
+#          exceptions with the reason; the count must match exactly, so a new exception and a vanished one both fail.
+# foreign_keys:  every child value (non-null) exists in the parent.
+# reconcile:     every query in a group returns the same single value. Each group pins a definition an agent
+#                could get wrong by reading the wrong table.
+
+tables:
+  stg.orders:
+    rows: 99441
+    nulls:
+      approved_ts: 160              # never approved (canceled or still created)
+      delivered_carrier_ts: 1783    # never handed to a carrier
+      delivered_customer_ts: 2965   # not delivered, plus 8 'delivered' orders with no date (sources.yaml quirk)
+    rules:
+      - {sql: "approved_ts >= purchase_ts"}
+      - {sql: "delivered_customer_ts >= purchase_ts"}
+      - {sql: "estimated_delivery_ts >= date_trunc('day', purchase_ts)"}
+      - sql: "delivered_carrier_ts >= purchase_ts"
+        allowed: 166
+        why: "Source data: 166 orders reach the carrier before the purchase timestamp; 164 on the same day (median 36 minutes early), 2 by weeks to months. Kept unchanged (rule 4)."
+  stg.order_items:
+    rows: 112650
+    rules:
+      - {sql: "price > 0"}
+      - {sql: "freight_value >= 0"}
+      - {sql: "order_item_id::int >= 1"}
+  stg.payments:
+    rows: 103886
+    rules:
+      - {sql: "payment_value >= 0"}
+      - {sql: "payment_installments::int >= 0"}
+      - {sql: "payment_sequential::int >= 1"}
+  stg.reviews:
+    rows: 99224
+    nulls:
+      review_comment_message: 58247   # a score without a comment
+    rules:
+      - {sql: "review_score between 1 and 5"}
+  stg.products:
+    rows: 32951
+    nulls:
+      category_name: 610        # the 610 products with no category (sources.yaml quirk)
+      name_length: 610
+      description_length: 610
+      weight_g: 2
+    rules:
+      - {sql: "weight_g::numeric >= 0"}
+      - {sql: "(category_name is null) = (name_length is null)"}
+  stg.category_translation:
+    rows: 71
+  stg.customers:
+    rows: 99441
+  stg.sellers:
+    rows: 3095
+  mart.dim_customers:
+    rows: 99441
+  mart.fct_order_items:
+    rows: 112650
+    rules:
+      - {sql: "price > 0"}
+      - {sql: "freight_value >= 0"}
+  mart.fct_orders:
+    rows: 99441
+    nulls:
+      delivered_customer_ts: 2965
+      items_value: 775          # the 775 orders with no items
+      freight_total: 775
+      payment_total: 1          # the one order with no payment row
+      avg_review_score: 768     # orders with no review
+      delivery_days: 2965
+      is_late: 2965
+    rules:
+      - {sql: "item_count >= 0"}
+      - {sql: "items_value > 0"}
+      - {sql: "freight_total >= 0"}
+      - {sql: "payment_total >= 0"}
+      - {sql: "avg_review_score between 1 and 5"}
+      - {sql: "delivery_days >= 0"}
+      - {sql: "is_late in (0, 1)"}
+      - {sql: "(item_count = 0) = (items_value is null)"}
+      - {sql: "(delivered_customer_ts is null) = (delivery_days is null)"}
+      - {sql: "counts_for_gmv = case when order_status in ('canceled', 'unavailable') then 0 else 1 end"}
+  mart.customer_orders:
+    rows: 94990                 # customers with at least one order that counts for GMV, not all 96,096
+    rules:
+      - {sql: "orders_count >= 1"}
+      - {sql: "first_purchase_ts <= last_purchase_ts"}
+      - {sql: "is_repeat = (orders_count > 1)"}
+  mart.seller_performance:
+    rows: 3095
+    nulls:
+      items_sold: 42            # sellers whose every order was canceled or unavailable
+      gmv: 42
+      avg_review_score: 46
+      late_delivery_rate: 125
+    rules:
+      - {sql: "items_sold >= 1"}
+      - {sql: "gmv > 0"}
+      - {sql: "avg_review_score between 1 and 5"}
+      - {sql: "late_delivery_rate between 0 and 1"}
+      - {sql: "state_gmv_rank >= 1"}
+  mart.customer_contact_list:
+    rows: 96096
+  mart.monthly_kpis:
+    rows: 25
+    nulls:
+      gmv: 1                    # a month whose only orders do not count for GMV
+      aov: 1
+      late_delivery_rate: 2
+      repeat_purchase_rate: 2
+    rules:
+      - {sql: "month = date_trunc('month', month)"}
+      - {sql: "gmv >= 0"}
+      - {sql: "orders >= 1"}
+      - {sql: "aov > 0"}
+      - {sql: "late_delivery_rate between 0 and 1"}
+      - {sql: "repeat_purchase_rate between 0 and 1"}
+      - {sql: "avg_review_score between 1 and 5"}
+  mart.category_daily:
+    rows: 18943
+    rules:
+      - {sql: "gmv > 0"}
+      - {sql: "items >= 1"}
+  mart.kpi_snapshot:
+    rows: 25
+    nulls: {gmv: 1, aov: 1, late_delivery_rate: 2, repeat_purchase_rate: 2}
+    rules:
+      - {sql: "month = date_trunc('month', month)"}
+  ops.row_count_log:
+    rules:
+      - {sql: "row_count >= 0"}
+      - {sql: "table_name = 'mart.monthly_kpis'"}
+
+foreign_keys:
+  - {child: mart.fct_order_items.order_id, parent: mart.fct_orders.order_id}
+  - {child: mart.fct_orders.customer_id, parent: mart.dim_customers.customer_id}
+  - {child: mart.customer_orders.customer_unique_id, parent: mart.dim_customers.customer_unique_id}
+  - {child: mart.customer_contact_list.customer_unique_id, parent: mart.dim_customers.customer_unique_id}
+  - {child: mart.seller_performance.seller_id, parent: stg.sellers.seller_id}
+  - {child: mart.kpi_snapshot.month, parent: mart.monthly_kpis.month}
+
+reconcile:
+  - name: GMV is the same total in every table that carries it (metric gmv)
+    queries:
+      - "select sum(items_value) from mart.fct_orders where counts_for_gmv = 1"
+      - "select sum(i.price) from mart.fct_order_items i join mart.fct_orders o using (order_id) where o.counts_for_gmv = 1"
+      - "select sum(gmv) from mart.monthly_kpis"
+      - "select sum(gmv) from mart.category_daily"
+      - "select sum(gmv) from mart.seller_performance"
+  - name: Items sold agree across the marts (items of orders that count for GMV)
+    queries:
+      - "select count(*) from mart.fct_order_items i join mart.fct_orders o using (order_id) where o.counts_for_gmv = 1"
+      - "select sum(items) from mart.category_daily"
+      - "select sum(items_sold) from mart.seller_performance"
+  - name: Counted orders agree between fct_orders and customer_orders
+    queries:
+      - "select count(*) from mart.fct_orders where counts_for_gmv = 1"
+      - "select sum(orders_count) from mart.customer_orders"
+  - name: monthly_kpis.orders counts every order, any status (not only counted ones)
+    queries:
+      - "select count(*) from mart.fct_orders"
+      - "select sum(orders) from mart.monthly_kpis"
+  - name: monthly_kpis.aov follows metric aov in every month (so it is not gmv / orders)
+    queries:
+      - "select 0"
+      - >-
+        select count(*) from mart.monthly_kpis k
+        left join (select date_trunc('month', purchase_ts) as month,
+                          sum(items_value) / nullif(count(*), 0) as aov
+                   from mart.fct_orders where counts_for_gmv = 1 and item_count > 0 group by 1) m using (month)
+        where k.aov is distinct from m.aov
+  - name: kpi_snapshot holds the same figures as monthly_kpis
+    queries:
+      - "select 0"
+      - >-
+        select count(*) from (
+          (select month, gmv, orders, aov, late_delivery_rate, repeat_purchase_rate, avg_review_score from mart.kpi_snapshot
+           except all
+           select month, gmv, orders, aov, late_delivery_rate, repeat_purchase_rate, avg_review_score from mart.monthly_kpis)
+          union all
+          (select month, gmv, orders, aov, late_delivery_rate, repeat_purchase_rate, avg_review_score from mart.monthly_kpis
+           except all
+           select month, gmv, orders, aov, late_delivery_rate, repeat_purchase_rate, avg_review_score from mart.kpi_snapshot)
+        ) d
+  - name: dim_customers has one row per staged customer
+    queries:
+      - "select count(*) from stg.customers"
+      - "select count(*) from mart.dim_customers"
+  - name: customer_contact_list has one row per unique customer in dim_customers
+    queries:
+      - "select count(distinct customer_unique_id) from mart.dim_customers"
+      - "select count(*) from mart.customer_contact_list"

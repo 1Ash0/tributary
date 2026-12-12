@@ -336,3 +336,19 @@ compared on distinct values, since the warehouse keeps one row per run. The ques
 seed-independent fingerprint. DQ11 now has nothing pending.
 Consequence: DQ11 can run at any time, including during experiments. It takes about a minute and needs the
 warehouse user to be allowed to create databases (true for the compose service).
+
+## ADR-028: DQ3 to DQ6 cover the derived layer, declared outside the spec
+Context: DQ3 to DQ6 checked only the raw and PII tables. The staging and mart tables, which agents actually query,
+had dbt's schema tests at build time (a subset of the grains) and nothing in the audit. Nothing checked that the
+marts agree with each other, though an agent can read GMV from five of them.
+Decision: `estate/checks/derived.yaml` declares, per derived table, the exact row count, exact null counts and
+row rules (SQL predicates; a known number of exceptions may be pinned with a reason), plus foreign keys between
+marts and reconciliation groups whose queries must return one value. Grains come from `models.yaml` and are
+checked unique and non-null. `estate/checks/derived_quality.py` runs them read only inside DQ3 to DQ6 and
+validates the file against the spec offline. The file lives outside `estate/spec/` because the truth manifest
+hashes every spec file and these are checks, not truth. Counts are exact, not bounds: DQ11 shows the build is
+deterministic, so any change means a model changed.
+Consequence: a model change that alters row counts, nulls, a metric definition or a cross-mart total fails the
+audit until the declaration is updated on purpose. The first measurement found two undocumented source
+properties (166 orders at the carrier before purchase; 249 orders whose payments differ from items plus
+freight), now in the `olist` and `estate-derived` cards.

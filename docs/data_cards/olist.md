@@ -49,6 +49,7 @@ Status: AUDITED for DQ1 to DQ6 (2026-12-11). Loaded unchanged into Postgres `raw
   - 8 orders with status `delivered` have no customer delivery date; 6 `canceled` orders have one.
   - 290 (customer_unique_id, purchase timestamp) pairs repeat, so "latest order per customer" needs a tiebreak.
   - 775 orders without items and the 13 orphan categories are real data quirks; keep them (rule 4) and let the manifest and checks account for them.
+  - Found 2026-12-12 (card `estate-derived`): 166 orders have order_delivered_carrier_date before order_purchase_timestamp (164 on the same day); 249 orders' payments differ from item prices plus freight by more than 1.00, mostly instalment interest.
 - Allowed uses: building the Estate (core company), truth manifest, question banks, T2 experiments. Non-commercial research, with attribution.
 - Forbidden uses: commercial use; redistributing the raw files or the derived Estate data under any license other than CC BY-NC-SA 4.0; attempting to re-identify anyone; treating injected PII as real.
 - Not used: the other Olist-related repositories and notebooks reviewed in M0 (see ADR-008); all data comes from the Kaggle files above.
