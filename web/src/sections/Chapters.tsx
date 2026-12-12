@@ -10,19 +10,26 @@ const piiCopies = (d: All) => d.lineage.pii.reduce((a, p) => a + p.propagates_to
 
 export function Cover({ d }: { d: All }) {
   const e1 = d.results.e1, e5 = d.results.e5;
+  const e2 = d.results.experiments.find((x) => x.id === "E2" && !x.graded && x.arms?.length);
+  const e2done = e2?.arms?.reduce((a, x) => a + x.done, 0) ?? 0, e2plan = e2?.arms?.reduce((a, x) => a + (x.planned ?? 0), 0) ?? 0;
   return (
     <section id="cover" className="cover" aria-label="When the context lies">
       <div>
-        <h1>When the context lies.</h1>
+        {e2 && (
+          <a className="live" href="#interrogation">
+            <i aria-hidden /><b>E2 in progress</b><span>{e2done} of {e2plan} agent answers recorded</span><span aria-hidden>→</span>
+          </a>
+        )}
+        <h1>When the context <span className="lie">lies.</span></h1>
         <p className="lede">
           Data agents answer from metadata: lineage, tags, glossary links. Tributary runs a real company on real Airflow,
-          captures that metadata the way production tools do, and measures how often it is wrong. It is for anyone
+          captures that metadata the way production tools do, and measures how often it is <mark className="hl lie">wrong</mark>. It is for anyone
           choosing a catalog, building a context layer, or pointing an agent at one.{" "}
-          <strong>Every glass fibre is a column that really feeds another. The lit ones are the few the catalog knows.</strong>
+          <strong>Every glass fibre is a column that really feeds another. The <mark className="hl sql">lit ones</mark> are the few the catalog knows.</strong>
         </p>
         <div className="ctas">
-          <a className="btn" href="#estate">Start the tour <span aria-hidden>↓</span></a>
-          <a className="btn ghost" href="#scoreboard">See the scoreboard</a>
+          <a className="btn primary" href="#estate">Start the tour <span aria-hidden>↓</span></a>
+          <a className="btn ghost" href="#scoreboard">Open the leaderboard</a>
           <button className="btn ghost" onClick={() => bus.emit("search")}>Search the Estate <kbd>⌘K</kbd></button>
         </div>
         <div className="hint"><i />{matchMedia("(hover: hover)").matches ? "Move your cursor: inside the lens is the warehouse as the catalog believes it is. Click any table to inspect it." : "Inside the drifting lens is the warehouse as the catalog believes it is. Tap a table to inspect it."}</div>
@@ -174,26 +181,26 @@ export function RegistrationChapter({ d }: { d: All }) {
   const e1 = d.results.e1;
   const tags = e1 ? Object.entries(e1.by_coverage_tag).filter(([, v]) => v.column.tp + v.column.fn + v.table.tp + v.table.fn > 0) : [];
   return (
-    <section id="registration" className="chapter tall right" aria-label="What the catalog captured">
+    <section id="registration" data-src={src} className="chapter tall right" aria-label="What the catalog captured">
       <div className="stick card">
         <h2>The catalog sees a sliver.</h2>
         <p>
-          Switch what fills the fibres. <strong>OpenLineage</strong> is what Airflow emits out of the box.{" "}
-          <strong>Parsed SQL</strong> is Tributary's own parser reading dbt and task SQL. Dotted fibres are filters and
+          Switch what fills the fibres. <mark className="hl ol">OpenLineage</mark> is what Airflow emits out of the box.{" "}
+          <mark className="hl sql">Parsed SQL</mark> is Tributary's own parser reading dbt and task SQL. Dotted fibres are filters and
           group-bys: columns that never reach the output but decide which rows exist or are combined.
         </p>
         <div className="row"><Pills label="Capture source" value={src} options={SOURCES} onChange={setSrc} /></div>
         <label className="toggle"><input type="checkbox" checked={lens} onChange={(e) => setLens(e.target.checked)} />Look through the catalog's lens</label>
         {c && (
           <div className="trio">
-            <div><b style={{ color: "var(--cobalt)" }}>{c.tp}</b><span>true and captured</span></div>
+            <div><b style={{ color: "var(--acc)" }}>{c.tp}</b><span>true and captured</span></div>
             <div><b>{c.fn}</b><span>true, missed</span></div>
             <div><b style={{ color: c.fp ? "var(--false)" : undefined }}>{c.fp}</b><span>captured, false</span></div>
           </div>
         )}
         <div className="keys">
           <span><i className="sw glass" />a true flow nobody recorded</span>
-          <span><i className="sw cobalt" />recorded and true</span>
+          <span><i className="sw acc" />recorded and true</span>
           <span><i className="sw false" />recorded but not real</span>
           <span><i className="sw dots" />filter or group-by (indirect)</span>
         </div>

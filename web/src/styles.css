@@ -516,3 +516,172 @@ section:not(.seen) .track > i { transform: scaleX(0); }
   opacity: 0; transition: opacity 0.35s;
 }
 :root[data-theme="dark"] :is(.card, .panel, .fig, .board .br:not(.head)).lit::after { opacity: 1; }
+
+/* ===================================================================================================
+   Design v2: colour that means something, instrument-panel shapes, a productised shell.
+   Each lineage source has an identity colour used everywhere it appears (pills, bars, fibres, chips).
+   =================================================================================================== */
+:root {
+  --ol: #0a93bd; --ol-ink: #fff;
+  --sql: #2b3cff; --sql-ink: #fff;
+  --fault: #c97f00; --fault-ink: #fff;
+  --none: #8d929c;
+  --m20: #4f8f00; --m120: #008f62; --regex: #7a7f8c;
+  --acc: var(--sql);
+  --r-panel: 14px; --r-cell: 8px;
+  --hair: var(--line);
+}
+:root[data-theme="dark"] {
+  --ol: #3fd8f3; --ol-ink: #04161c;
+  --sql: #7d8bff; --sql-ink: #070a24;
+  --fault: #ffc53d; --fault-ink: #1c1300;
+  --none: #6b7180;
+  --m20: #b6f24a; --m120: #3ee6a8; --regex: #9aa0ab;
+  --accent-text: #9aa5ff;
+}
+
+/* section accents: the colour a chapter is about */
+#cover { --acc: var(--sql); } #estate { --acc: var(--ink); } #registration { --acc: var(--ol); } #xray { --acc: var(--sql); }
+#blast { --acc: var(--orange); } #scoreboard { --acc: var(--sql); } #facts { --acc: var(--fault); } #agents { --acc: var(--m20); }
+#interrogation { --acc: var(--fault); } #survey { --acc: var(--ol); } #method { --acc: var(--m120); }
+
+/* ---- inline highlights: a term in the colour of what it is */
+mark.hl { background: none; color: inherit; font-family: inherit; font-size: inherit; font-weight: 600; padding: 0 0.08em; border-radius: 3px; box-shadow: inset 0 -0.38em 0 color-mix(in oklab, var(--hc, var(--acc)) 26%, transparent); }
+mark.hl.ol { --hc: var(--ol); } mark.hl.sql { --hc: var(--sql); } mark.hl.pii { --hc: var(--orange); } mark.hl.lie { --hc: var(--false); } mark.hl.fault { --hc: var(--fault); }
+.lie { text-decoration: underline wavy var(--false); text-decoration-thickness: 0.055em; text-underline-offset: 0.16em; text-decoration-skip-ink: none; }
+
+/* ---- chapter panels over the 3D: glass instrument panels with an accent rail */
+.chapter .card {
+  border-radius: var(--r-panel);
+  background: color-mix(in oklab, var(--card) 90%, transparent);
+  backdrop-filter: blur(16px) saturate(1.25); -webkit-backdrop-filter: blur(16px) saturate(1.25);
+  box-shadow: inset 3px 0 0 var(--acc), 0 0 0 1px var(--hair), var(--shadow);
+}
+.chapter .card h2 .dot { display: inline-block; width: 0.32em; height: 0.32em; border-radius: 50%; background: var(--acc); margin-left: 0.08em; vertical-align: baseline; }
+
+/* ---- selector pills take the colour of the source they select */
+.pills { border-radius: 10px; padding: 3px; gap: 2px; box-shadow: inset 0 0 0 1px var(--hair); background: transparent; }
+.pills button { border-radius: 8px; min-height: 34px; padding: 8px 13px; display: inline-flex; align-items: center; gap: 7px; }
+.pills button[data-v="extracted-ol"] { --pc: var(--ol); --pci: var(--ol-ink); }
+.pills button[data-v="parsed-sql"] { --pc: var(--sql); --pci: var(--sql-ink); }
+.pills button[data-v="faulty"] { --pc: var(--fault); --pci: var(--fault-ink); }
+.pills button[data-v="none"] { --pc: var(--none); --pci: #fff; }
+.pills button[data-v]::before { content: ""; width: 7px; height: 7px; border-radius: 2px; background: var(--pc, var(--ink-3)); flex: none; }
+.pills button[aria-pressed="true"] { background: var(--pc, var(--ink)); color: var(--pci, var(--on-ink)); box-shadow: 0 6px 18px -8px var(--pc, rgba(0, 0, 0, 0.4)); }
+.pills button[aria-pressed="true"]::before { background: currentColor; opacity: 0.7; }
+
+/* ---- buttons: one primary, the rest hairline */
+.btn { border-radius: 10px; }
+.btn.primary { background: var(--sql); color: #fff; box-shadow: 0 10px 30px -12px var(--sql), inset 0 1px 0 rgba(255, 255, 255, 0.25); }
+.btn.primary:hover { filter: brightness(1.08); }
+.btn.ghost { background: transparent; box-shadow: inset 0 0 0 1px var(--hair); }
+
+/* ---- the evidence sheet: a spec sheet of hairline cells, not floating cards */
+.sheet .sec { border-top: 1px solid var(--hair); position: relative; }
+.sec h2 em { font-style: normal; color: var(--acc); }
+.sheet .panel { background: color-mix(in oklab, var(--card) 55%, transparent); border-radius: var(--r-cell); box-shadow: inset 0 0 0 1px var(--hair); }
+.sheet .fig, .sheet .cert { border-radius: var(--r-cell); }
+.sheet .track { border-radius: 2px; height: 8px; }
+.sheet .track > i { border-radius: 2px; }
+
+/* ---- leaderboard */
+.board { display: grid; gap: 0; border-top: 1px solid var(--hair); }
+.br { background: transparent; box-shadow: none; border-radius: 0; border-bottom: 1px solid var(--hair); padding: 18px 16px 18px 20px; grid-template-columns: 34px minmax(220px, 1.4fr) minmax(200px, 1.6fr) 90px 120px 140px 90px; }
+.br.head { border-bottom: 1px solid var(--hair); padding-top: 12px; padding-bottom: 10px; }
+.br .rank { font: 500 22px/1 var(--display); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.br .who { display: grid; grid-template-columns: 12px 1fr; column-gap: 10px; align-items: baseline; }
+.br .who .sw { width: 12px; height: 12px; border-radius: 3px; background: var(--rc); align-self: center; grid-row: span 2; }
+.br .who b { font: 600 19px/1.15 var(--display); letter-spacing: -0.02em; }
+.br .cov .track { height: 10px; background: var(--track); }
+.br .cov .track > i { background: linear-gradient(90deg, color-mix(in oklab, var(--rc) 55%, transparent), var(--rc)); }
+.br[data-src="extracted-ol"] { --rc: var(--ol); } .br[data-src="parsed-sql"] { --rc: var(--sql); } .br[data-src="faulty"] { --rc: var(--fault); } .br[data-src="none"] { --rc: var(--none); }
+.br .best { display: inline-block; padding: 2px 8px; border-radius: 6px; background: color-mix(in oklab, var(--rc) 16%, transparent); color: var(--ink); font-weight: 600; }
+.br:hover { background: color-mix(in oklab, var(--rc) 6%, transparent); }
+
+/* ---- live status pill (hero) */
+.live { display: inline-flex; align-items: center; gap: 9px; margin-bottom: 22px; padding: 6px 12px 6px 8px; border-radius: 99px; text-decoration: none; color: var(--ink); font: 500 13.5px/1 var(--sans); background: color-mix(in oklab, var(--card) 80%, transparent); box-shadow: inset 0 0 0 1px var(--hair); backdrop-filter: blur(10px); }
+.live i { width: 8px; height: 8px; border-radius: 50%; background: var(--fault); box-shadow: 0 0 0 0 var(--fault); animation: beat 2s infinite; }
+.live b { font-weight: 600; } .live span { color: var(--ink-2); } .live:hover { box-shadow: inset 0 0 0 1px var(--fault); }
+@keyframes beat { 0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--fault) 60%, transparent); } 70% { box-shadow: 0 0 0 9px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+
+/* ---- productised nav: six destinations, a primary action */
+.nav ol.groups { gap: 2px; }
+.nav ol.groups a { position: relative; }
+.nav .cta { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 10px; background: var(--sql); color: #fff; font: 600 14px/1 var(--sans); text-decoration: none; box-shadow: 0 8px 22px -10px var(--sql); }
+.nav .cta:hover { filter: brightness(1.08); color: #fff; }
+@media (max-width: 1180px) { .nav .cta { display: none; } }
+
+/* ---- tour dock: where you are in the story, and the next stop */
+.tour { position: fixed; left: 50%; translate: -50% 0; bottom: 16px; z-index: 25; display: flex; align-items: center; gap: 6px; padding: 5px 5px 5px 12px; border-radius: 14px; background: var(--frost); backdrop-filter: blur(14px) saturate(1.3); -webkit-backdrop-filter: blur(14px) saturate(1.3); box-shadow: inset 0 0 0 1px var(--hair), var(--shadow); max-width: calc(100vw - 24px); transition: translate 0.25s, opacity 0.25s; }
+.tour ol { display: flex; gap: 2px; list-style: none; margin: 0; padding: 0 6px 0 0; border-right: 1px solid var(--hair); }
+.tour ol a { display: grid; place-items: center; width: 22px; height: 30px; }
+.tour ol i { width: 7px; height: 7px; border-radius: 50%; background: var(--track-2); transition: width 0.3s, background 0.3s; }
+.tour ol a:hover i { background: var(--ink-3); }
+.tour ol a[aria-current="true"] { width: 34px; }
+.tour ol a[aria-current="true"] i { width: 22px; border-radius: 4px; background: var(--rc, var(--sql)); }
+.tour .next { position: static; translate: none; box-shadow: none; background: transparent; backdrop-filter: none; padding: 4px 4px 4px 6px; border-radius: 10px; }
+.tour .next:hover { translate: none; background: var(--tint); }
+.tour .next .arr { border-radius: 8px; background: var(--sql); color: #fff; }
+.sheet-near .tour { opacity: 0; translate: -50% 12px; pointer-events: none; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.sw.acc { background: var(--acc); }
+#registration[data-src="parsed-sql"] { --acc: var(--sql); } #registration[data-src="none"] { --acc: var(--none); }
+
+/* ---- three-up stats: one instrument strip with hairline dividers, not three boxes */
+.trio { gap: 0; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--hair); overflow: hidden; }
+.trio > div { background: transparent; border-radius: 0; padding: 12px 14px 13px; }
+.trio > div + div { box-shadow: inset 1px 0 0 var(--hair); }
+.trio b { font-weight: 600; }
+
+/* ---- product footer */
+.foot.big { display: grid; grid-template-columns: 1.4fr repeat(4, minmax(0, 1fr)); gap: 28px; padding: 56px 0 28px; border-top: 1px solid var(--hair); align-items: start; }
+.foot.big .brandline { display: grid; gap: 10px; color: var(--ink-2); font-size: 14px; }
+.foot.big .brandline b { font: 600 22px/1 var(--display); color: var(--ink); display: flex; gap: 10px; align-items: center; }
+.foot.big .brandline b i { width: 20px; height: 20px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff 0 12%, #8f9cff 30%, var(--cobalt) 62%, #0d1680 100%); }
+.foot.big h4 { margin: 0 0 10px; font: 600 13px/1 var(--sans); color: var(--ink); }
+.foot.big ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.foot.big ul a, .foot.big ul button { color: var(--ink-2); text-decoration: none; font: 400 14px var(--sans); background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+.foot.big ul a:hover, .foot.big ul button:hover { color: var(--ink); }
+.foot.big .legal { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding-top: 20px; border-top: 1px solid var(--hair); color: var(--ink-3); font-size: 13px; }
+@media (max-width: 980px) { .foot.big { grid-template-columns: 1fr 1fr; } .foot.big .brandline { grid-column: 1 / -1; } }
+
+/* ---- E2 arms: four lanes of one instrument, each in its own colour */
+.arms { gap: 0; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--hair); overflow: hidden; }
+.arm { border-radius: 0; background: transparent; box-shadow: none; padding: 22px 20px 20px; position: relative; gap: 6px; }
+.arm + .arm { box-shadow: inset 1px 0 0 var(--hair); }
+.arm::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--ac); }
+.arm[data-arm="captured_llm"] { --ac: var(--ol); } .arm[data-arm="true_llm"] { --ac: var(--m120); }
+.arm[data-arm="no_context_llm"] { --ac: var(--none); } .arm[data-arm="captured_baseline"] { --ac: var(--sql); }
+.arm .pc { font: 600 44px/1 var(--display); letter-spacing: -0.04em; color: var(--ac); margin-bottom: 6px; font-variant-numeric: tabular-nums; }
+.arm .pc small { font-size: 0.5em; margin-left: 2px; color: var(--ink-3); }
+.arm .lane { display: block; height: 6px; border-radius: 2px; background: var(--track); overflow: hidden; margin: 8px 0 2px; }
+.arm .lane i { display: block; height: 100%; background: repeating-linear-gradient(90deg, var(--ac) 0 6px, transparent 6px 8px); }
+section:not(.seen) .arm .lane i { width: 0 !important; } .arm .lane i { transition: width 1.2s cubic-bezier(.2,.7,.2,1); }
+@media (max-width: 980px) { .arm:nth-child(3) { box-shadow: inset 0 1px 0 var(--hair); } .arm:nth-child(4) { box-shadow: inset 1px 0 0 var(--hair), inset 0 1px 0 var(--hair); } }
+@media (max-width: 640px) { .arm + .arm, .arm:nth-child(4) { box-shadow: inset 0 1px 0 var(--hair); } }
+.arm .pc > span { font: inherit; color: inherit; }
+
+/* ---- experiment status chips */
+.st { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: 6px; font: 500 12px/1.2 var(--sans); color: var(--ink); background: color-mix(in oklab, var(--sc) 15%, transparent); }
+.st::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--sc); }
+.st.reported { --sc: var(--m120); } .st.running { --sc: var(--fault); } .st.queued { --sc: var(--ol); } .st.draft { --sc: var(--none); }
+.st.running::before { animation: beat 2s infinite; }
+
+/* ---- data-quality gates: one checklist grid */
+.gates { gap: 0; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--hair); overflow: hidden; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.gate { border-radius: 0; background: transparent; box-shadow: inset -1px -1px 0 var(--hair); padding: 14px 16px; }
+.gate b { color: var(--m120); }
+.foot.big .brandline > span { font-size: 14.5px; line-height: 1.55; max-width: 34ch; }
+
+/* ---- leaderboard on phones: each source is a stacked entry, not a sideways-scrolling row */
+@media (max-width: 720px) {
+  .board.scroll { overflow: visible; }
+  .br { min-width: 0; grid-template-columns: 28px repeat(4, minmax(0, 1fr)); gap: 10px 8px; padding: 18px 4px; }
+  .br.head { display: none; }
+  .br .rank { grid-row: span 3; align-self: start; }
+  .br .who { grid-column: 2 / -1; }
+  .br .cov { grid-column: 2 / -1; }
+  .br .r { text-align: left; font-size: 14px; display: grid; gap: 3px; }
+  .br .r::before { content: attr(data-l); font: 500 11.5px/1.2 var(--sans); color: var(--ink-3); }
+}
+@media (prefers-reduced-motion: reduce) { .live i, .st.running::before { animation: none; } .arm .lane i, .tour ol i { transition: none; } }

@@ -376,7 +376,20 @@ export class EstateScene {
     if (!p) this.clock.getDelta();
   }
 
+  /** Each capture source has its own identity colour, shared with the page: OpenLineage cyan, Parsed SQL cobalt. */
+  private themeName: Theme = "light";
+  private srcColor() {
+    const T = THEMES[this.themeName];
+    return this.source === "extracted-ol" ? (this.themeName === "dark" ? "#3fd8f3" : "#0a93bd") : T.cobalt;
+  }
+  private paintSource() {
+    const c = this.srcColor();
+    this.sheath.uniforms.uCobalt.value.set(c);
+    this.core.uniforms.uCobalt.value.set(c);
+  }
+
   setTheme(t: Theme) {
+    this.themeName = t;
     const T = THEMES[t];
     const bg = new THREE.Color(T.bg);
     // dark draws over the page's own gradient; fog fades slabs into its average tone
@@ -400,6 +413,7 @@ export class EstateScene {
     u.uBase.value = T.base;
     u.uInk.value.set(T.ink);
     u.uCobalt.value.set(T.cobalt);
+    this.paintSource();
   }
 
   /** Open a table in the inspector: the camera frames it and its fibres light up, in any chapter. */
@@ -409,7 +423,7 @@ export class EstateScene {
     this.pose(false);
   }
 
-  setSource(s: Source) { this.source = s; this.applySource(false); }
+  setSource(s: Source) { this.source = s; this.paintSource(); this.applySource(false); }
   setLens(on: boolean) { this.lensWanted = on; }
   get lensEnabled() { return this.lensWanted; }
 

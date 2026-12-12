@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { All, E3Run, Fact } from "../data";
 import { fx, pct, PROVENANCE } from "../data";
 import { e5Drops, reach } from "../graph";
-import { bus, R } from "../components/ui";
+import { bus, Count, R } from "../components/ui";
 import type { SurveyResult } from "../survey.worker";
 
 // ------------------------------------------------------------------------------------------------ scoreboard
@@ -59,38 +59,41 @@ const HARNESS: [string, string, string][] = [
 ];
 
 export function ScoreboardSection({ d }: { d: All }) {
-  const rows = useMemo(() => scoreboard(d), [d]);
+  const rows = useMemo(() => scoreboard(d).sort((a, b) => b.tp - a.tp || (b.precision ?? 0) - (a.precision ?? 0)), [d]); // ranked by true flows found
   const e1 = d.results.e1, e5 = d.results.e5;
   const best = rows.reduce((a, r) => (r.pii > a.pii ? r : a), rows[0]);
+  const bestP = Math.max(...rows.map((r) => r.precision ?? 0));
   return (
     <section id="scoreboard" className="sec" aria-label="Scoreboard">
-      <h2>The scoreboard.</h2>
+      <h2>The <em>leaderboard</em>.</h2>
       <p className="lede">
         Every source of lineage scored against the same measured truth. Precision tells you whether you can trust what is
         there; coverage tells you how much is missing. An agent can't tell the two apart, so both decide what it gets wrong.
       </p>
       <div className="board scroll" role="table" aria-label="Lineage sources scored against truth">
         <div className="br head" role="row">
+          <span role="columnheader" aria-label="Rank">#</span>
           <span role="columnheader">Source</span>
-          <span role="columnheader">Column flows found</span>
+          <span role="columnheader">Column flows found <span className="small">(ranked)</span></span>
           <span role="columnheader" className="r">Precision</span>
           <span role="columnheader" className="r">Filters, group-bys</span>
           <span role="columnheader" className="r">PII copies governed</span>
           <span role="columnheader" className="r">False edges</span>
         </div>
-        {rows.map((r) => (
-          <div className="br" role="row" key={r.id}>
-            <span role="cell"><b>{r.name}</b><span className="small">{r.what}</span></span>
+        {rows.map((r, i) => (
+          <div className="br" role="row" key={r.id} data-src={r.id}>
+            <span role="cell" className="rank">{i + 1}</span>
+            <span role="cell" className="who"><i className="sw" aria-hidden /><b>{r.name}</b><span className="small">{r.what}</span></span>
             <span role="cell" className="cov">
               <span className="track"><i style={{ width: `${r.recall * 100}%` }} /></span>
               <span className="n">{r.id === "extracted-ol" ? <R r={e1?.receipt} title="E1">{r.tp}</R> : r.tp}/{r.n}</span>
             </span>
-            <span role="cell" className="r">{r.precision == null ? "—" : pct(r.precision)}</span>
-            <span role="cell" className="r">{r.ind}/{r.nInd}</span>
-            <span role="cell" className="r" style={{ color: r.pii < r.nPii ? "var(--orange)" : "var(--accent-text)" }}>
+            <span role="cell" className="r" data-l="Precision">{r.precision == null ? "—" : <span className={r.precision === bestP ? "best" : ""}>{pct(r.precision)}</span>}</span>
+            <span role="cell" className="r" data-l="Filters, group-bys"><span className={r.ind === r.nInd ? "best" : ""}>{r.ind}/{r.nInd}</span></span>
+            <span role="cell" className="r" data-l="PII governed" style={{ color: r.pii < r.nPii ? "var(--orange)" : "var(--accent-text)" }}>
               {r.id !== "none" && e5 ? <R r={e5.receipt} title="E5">{r.pii}/{r.nPii}</R> : `${r.pii}/${r.nPii}`}
             </span>
-            <span role="cell" className="r" style={{ color: r.fp ? "var(--false)" : undefined }}>{r.fp}</span>
+            <span role="cell" className="r" data-l="False edges" style={{ color: r.fp ? "var(--false)" : undefined }}>{r.fp}</span>
           </div>
         ))}
       </div>
@@ -107,7 +110,7 @@ export function ScoreboardSection({ d }: { d: All }) {
         ))}
       </ol>
 
-      <h3 className="sub">Use it</h3>
+      <h3 className="sub" id="use">Use it</h3>
       <div className="use">
         <div className="panel">
           <h3>Score your own catalog</h3>
@@ -184,7 +187,7 @@ export function FactsSection({ d }: { d: All }) {
   const counts = facts.reduce<Record<string, number>>((a, f) => ((a[f.provenance] = (a[f.provenance] ?? 0) + 1), a), {});
   return (
     <section id="facts" className="sec" aria-label="The metadata lakehouse">
-      <h2>Every fact remembers who said it.</h2>
+      <h2>Every fact remembers <em>who said it</em>.</h2>
       <p className="lede">
         Tributary keeps metadata in an append-only Iceberg lakehouse. Nothing is overwritten, and every fact carries exactly
         one provenance, so a crawled column, a parsed edge and a model's guess never blur into one "truth". Pick a column and
@@ -258,15 +261,18 @@ function Reliability({ run }: { run: E3Run }) {
         const bw = Math.max(10, x(b.bin[1]) - x(b.bin[0]) - 3);
         return (
           <g key={i}>
-            <rect x={x(b.bin[0]) + 1.5} y={y(b.accuracy)} width={bw} height={y(0) - y(b.accuracy)} rx={6} fill="var(--cobalt)" />
+            <rect x={x(b.bin[0]) + 1.5} y={y(b.accuracy)} width={bw} height={y(0) - y(b.accuracy)} rx={6} fill={modelColor(run.model)} />
             <rect x={x(b.bin[0]) + 1.5} y={y(b.mean_confidence)} width={bw} height={3} rx={1.5} fill="var(--orange)" />
-            <text x={x(b.bin[0]) + 1.5 + bw / 2} y={y(b.accuracy) + 16} textAnchor="middle" fontFamily="Geist Mono" fontSize={10} fill="#fff">{b.n}</text>
+            <text x={x(b.bin[0]) + 1.5 + bw / 2} y={y(b.accuracy) + 16} textAnchor="middle" fontFamily="Geist Mono" fontSize={10} fill="var(--pop-ink)">{b.n}</text>
           </g>
         );
       })}
     </svg>
   );
 }
+
+/** Each method that writes metadata keeps one identity colour across every chart. */
+const modelColor = (m: string) => (m.includes("120b") ? "var(--m120)" : m.includes("20b") ? "var(--m20)" : "var(--regex)");
 
 export function AgentsSection({ d }: { d: All }) {
   const runs = useMemo(() => {
@@ -280,7 +286,7 @@ export function AgentsSection({ d }: { d: All }) {
   const name = (r: E3Run) => `${r.task === "pii" ? "PII" : "Glossary"} · ${r.model.replace("openai/", "")}`;
   return (
     <section id="agents" className="sec" aria-label="Agents writing metadata">
-      <h2>When a model writes metadata, should you believe it?</h2>
+      <h2>When a model writes metadata, should you <em>believe it</em>?</h2>
       <p className="lede">
         Agents don't only read the catalog; they fill it in. Open models on Groq's free tier classified personal data and
         linked glossary terms, and every suggestion was scored against truth. Accuracy is half the story. The other half is
@@ -293,7 +299,7 @@ export function AgentsSection({ d }: { d: All }) {
             {runs.map((r, i) => (
               <button key={i} className="bar" onClick={() => setPick(i)} style={{ border: 0, background: i === pick ? "var(--tint-2)" : "transparent", borderRadius: 12, padding: "6px 8px", cursor: "pointer", font: "inherit", color: "inherit", textAlign: "left" }}>
                 <span>{name(r)}</span>
-                <span className="track"><i style={{ width: `${r.f1 * 100}%`, background: r.task === "pii" ? "var(--cobalt)" : "var(--ink)" }} /></span>
+                <span className="track"><i style={{ width: `${r.f1 * 100}%`, background: modelColor(r.model), opacity: r.task === "pii" ? 1 : 0.62 }} /></span>
                 <span className="n"><R r={r.receipt} title={`E3 · ${r.model}`}>{fx(r.f1, 2)}</R></span>
               </button>
             ))}
@@ -303,7 +309,7 @@ export function AgentsSection({ d }: { d: All }) {
             {runs.map((r, i) => (
               <div key={i} className="bar" style={{ padding: "0 8px" }}>
                 <span>{name(r)}</span>
-                <span className="track"><i style={{ width: `${Math.min(1, r.ece / 0.5) * 100}%`, background: "var(--orange)" }} /></span>
+                <span className="track"><i style={{ width: `${Math.min(1, r.ece / 0.5) * 100}%`, background: modelColor(r.model), opacity: r.task === "pii" ? 1 : 0.62 }} /></span>
                 <span className="n">{fx(r.ece, 3)}</span>
               </div>
             ))}
@@ -332,7 +338,7 @@ export function AgentsSection({ d }: { d: All }) {
             <div className="panel">
               <h3>{name(run)}: stated confidence vs how often right</h3>
               <Reliability run={run} />
-              <div className="keys"><span><i className="sw cobalt" />how often right in that confidence bin</span><span><i className="sw orange" />the confidence it claimed</span></div>
+              <div className="keys"><span><i className="sw" style={{ background: modelColor(run.model) }} />how often right in that confidence bin</span><span><i className="sw orange" />the confidence it claimed</span></div>
             </div>
           )}
           <div className="panel">
@@ -340,7 +346,7 @@ export function AgentsSection({ d }: { d: All }) {
             <div className="bars">
               {reads.map(([k, n]) => (
                 <div key={k} className="bar" style={{ gridTemplateColumns: "minmax(0,1fr) 40px" }}>
-                  <span><code>{k}</code><span className="track" style={{ display: "block", marginTop: 4, height: 6 }}><i style={{ width: `${(n / reads[0][1]) * 100}%`, background: "var(--ink)" }} /></span></span>
+                  <span><code>{k}</code><span className="track" style={{ display: "block", marginTop: 4, height: 6 }}><i style={{ width: `${(n / reads[0][1]) * 100}%`, background: "var(--sql)" }} /></span></span>
                   <span className="n">{n}</span>
                 </div>
               ))}
@@ -366,7 +372,7 @@ export function InterrogationSection({ d }: { d: All }) {
   const arms = e2?.arms?.length ? e2.arms : Object.keys(ARM).map((name) => ({ name, done: 0, planned: null }));
   return (
     <section id="interrogation" className="sec" aria-label="The headline experiment">
-      <h2>The headline question is still running.</h2>
+      <h2>The headline question is <em>still running</em>.</h2>
       <p className="lede">
         E2 asks what everything else serves: when lineage is wrong, how many more wrong answers do agents give? The same
         agent answers the same impact questions with four kinds of context, graded by checkers that run against truth. It is
@@ -377,11 +383,10 @@ export function InterrogationSection({ d }: { d: All }) {
           const [t, n] = ARM[a.name] ?? [a.name, ""];
           const f = a.planned ? a.done / a.planned : 0;
           return (
-            <div className="arm" key={a.name}>
-              <div className="ring" style={{ ["--p" as string]: `${f * 360}deg` }} role="img" aria-label={`${a.done} of ${a.planned ?? "?"} answers`}>
-                <span>{a.planned ? `${Math.round(f * 100)}%` : "—"}</span>
-              </div>
+            <div className="arm" key={a.name} data-arm={a.name}>
+              <span className="pc">{a.planned ? <Count to={Math.round(f * 100)} /> : "—"}<small>%</small></span>
               <b>{t}</b><span>{n}</span>
+              <span className="lane" role="img" aria-label={`${a.done} of ${a.planned ?? "?"} answers`}><i style={{ width: `${f * 100}%` }} /></span>
               <span className="small">{a.done}{a.planned ? ` of ${a.planned}` : ""} answers · accuracy hidden until graded</span>
             </div>
           );
@@ -443,7 +448,7 @@ export function SurveySection({ d }: { d: All }) {
   const e1 = d.results.e1;
   return (
     <section id="survey" className="sec" aria-label="Survey your own lineage">
-      <h2>Check your own lineage.</h2>
+      <h2>Check <em>your own</em> lineage.</h2>
       <p className="lede">
         Drop an OpenLineage event log (JSON lines, or a JSON array exported from Marquez). It is read in a worker inside your
         browser; nothing is uploaded, and this site has no server to upload to. It can't tell you whether your lineage is
@@ -526,7 +531,7 @@ export function MethodSection({ d }: { d: All }) {
   const passed = Object.values(gates).filter((g) => g.status === "pass").length;
   return (
     <section id="method" className="sec" aria-label="Method">
-      <h2>Every number here can be checked.</h2>
+      <h2>Every number here <em>can be checked</em>.</h2>
       <div className="cols even">
         <div style={{ display: "grid", gap: 14 }}>
           <p><strong>Truth is measured, not declared.</strong> The truth manifest comes from the Estate's own code and is then verified by perturbation: change a source column, re-run what depends on it, and a downstream column counts only if its output moves. The first full sweep is how the group-by flows among the {d.lineage.truth_indirect.length} indirect ones were discovered; the spec had missed them (ADR-019).</p>
@@ -543,7 +548,7 @@ export function MethodSection({ d }: { d: All }) {
                 <tr key={e.id}>
                   <td style={{ width: 44 }}><code>{e.id}</code></td>
                   <td>{e.title.replace(/^E\d+\s*/, "").split(/ [–—-] |�/)[0]}</td>
-                  <td className="r small">{e.prereg === "draft" ? "draft" : e.answers === 0 && !e.graded ? "queued" : e.answers != null && !e.graded ? "running" : "reported"}</td>
+                  <td className="r">{(() => { const st = e.prereg === "draft" ? "draft" : e.answers === 0 && !e.graded ? "queued" : e.answers != null && !e.graded ? "running" : "reported"; return <span className={`st ${st}`}>{st}</span>; })()}</td>
                 </tr>
               ))}
             </tbody></table>

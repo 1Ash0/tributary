@@ -51,7 +51,7 @@ export function R({ children, r, title }: { children: ReactNode; r?: Receipt; ti
 export function Pills<T extends string>({ value, options, onChange, label }: { value: T; options: readonly (readonly [T, string])[]; onChange: (v: T) => void; label: string }) {
   return (
     <div className="pills" role="group" aria-label={label}>
-      {options.map(([v, t]) => <button key={v} aria-pressed={value === v} onClick={() => onChange(v)}>{t}</button>)}
+      {options.map(([v, t]) => <button key={v} data-v={v} aria-pressed={value === v} onClick={() => onChange(v)}>{t}</button>)}
     </div>
   );
 }

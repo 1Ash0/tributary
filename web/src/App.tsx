@@ -24,6 +24,16 @@ const CHAPTERS: [Chapter, string, string, "story" | "evidence"][] = [
   ["survey", "Try yours", "Check your own lineage", "evidence"],
   ["method", "Method", "How every number can be checked", "evidence"],
 ];
+// the nav: six destinations; the tour groups the story chapters
+const GROUPS: [string, Chapter, Chapter[]][] = [
+  ["Tour", "estate", ["cover", "estate", "registration", "xray", "blast"]],
+  ["Leaderboard", "scoreboard", ["scoreboard"]],
+  ["Evidence", "facts", ["facts", "agents"]],
+  ["Live run", "interrogation", ["interrogation"]],
+  ["Try it", "survey", ["survey"]],
+  ["Method", "method", ["method"]],
+];
+const RAIL_COL: Partial<Record<Chapter, string>> = { registration: "var(--ol)", blast: "var(--orange)" };
 const go = (id: string) => document.getElementById(id)?.scrollIntoView();
 // read once at start: the shell rewrites the URL as soon as it mounts
 const START_HASH = location.hash.slice(1);
@@ -163,21 +173,31 @@ function Shell({ d }: { d: All }) {
       <a className="skip" href="#scoreboard">Skip to the evidence</a>
       <nav className="nav" aria-label="Chapters">
         <a className="brand" href="#cover" onClick={(e) => { e.preventDefault(); scrollTo({ top: 0 }); }}><i /><span>Tributary</span></a>
-        <ol>
-          {CHAPTERS.map(([id, t, , g], j) => (
-            <li key={id} className={j > 0 && CHAPTERS[j - 1][3] !== g ? "split" : ""}><a href={`#${id}`} aria-current={cur === id}>{t}</a></li>
+        <ol className="groups">
+          {GROUPS.map(([t, to, members]) => (
+            <li key={t}><a href={`#${to}`} aria-current={members.includes(cur) && !(t === "Tour" && cur === "cover")}>{t}</a></li>
           ))}
         </ol>
         <button className="nav-btn search" onClick={() => setSearch(true)} aria-label="Search the Estate (Ctrl K)"><span className="mag" aria-hidden /><span className="lbl">Search</span><kbd>⌘K</kbd></button>
         <button className="nav-btn theme" onClick={flipTheme} aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"} title="Theme (T)"><span className="moon" aria-hidden /></button>
         <a className="gh" href={REPO}>GitHub</a>
+        <a className="cta" href="#use">Run it</a>
         <i className="progress-line" ref={bar} aria-hidden />
       </nav>
 
-      {next && !ins && cur !== "cover" && CHAPTERS[idx][3] === "story" && (
-        <button className="next" onClick={() => go(next[0])} aria-label={`Next: ${next[2]}`}>
-          <span className="small">Next</span><b>{next[2]}</b><span className="arr" aria-hidden>↓</span>
-        </button>
+      {!ins && cur !== "cover" && CHAPTERS[idx]?.[3] === "story" && (
+        <nav className="tour" aria-label="Tour">
+          <ol>
+            {CHAPTERS.filter((c) => c[3] === "story").map(([id, t], j) => (
+              <li key={id}><a href={`#${id}`} aria-current={cur === id} title={t} style={{ ["--rc" as string]: RAIL_COL[id] }}><i /><span className="vh">{j + 1}. {t}</span></a></li>
+            ))}
+          </ol>
+          {next && (
+            <button className="next" onClick={() => go(next[0])} aria-label={`Next: ${next[2]}`}>
+              <span className="small">Next</span><b>{next[2]}</b><span className="arr" aria-hidden>↓</span>
+            </button>
+          )}
+        </nav>
       )}
 
       {ins && <Inspector d={d} id={ins.table} column={ins.col} onClose={() => setIns(null)} />}
@@ -225,9 +245,19 @@ export function App() {
           <InterrogationSection d={d} />
           <SurveySection d={d} />
           <MethodSection d={d} />
-          <footer className="foot">
-            <span>Tributary · an open benchmark for data context layers</span>
-            <span>Press <kbd>?</kbd> for shortcuts · exported {d.results.exported_at.slice(0, 10)} · {d.results.licence}</span>
+          <footer className="foot big">
+            <div className="brandline">
+              <b><i />Tributary</b>
+              <span>The open benchmark for data context layers: how often the metadata your agents read is wrong, and what it costs them.</span>
+            </div>
+            <div><h4>Benchmark</h4><ul><li><a href="#scoreboard">Leaderboard</a></li><li><a href="#interrogation">Live run</a></li><li><a href="#method">Method</a></li></ul></div>
+            <div><h4>Explore</h4><ul><li><a href="#estate">The Estate</a></li><li><a href="#registration">What was captured</a></li><li><a href="#facts">Fact history</a></li><li><a href="#agents">Agents</a></li></ul></div>
+            <div><h4>Use it</h4><ul><li><a href="#use">Score your catalog</a></li><li><a href="#survey">Survey a log</a></li><li><button onClick={() => bus.emit("search")}>Search the Estate</button></li></ul></div>
+            <div><h4>Project</h4><ul><li><a href={REPO}>GitHub</a></li><li><a href={`${REPO}/blob/main/docs/DECISIONS.md`}>Decisions</a></li><li><a href={`${REPO}/tree/main/docs/experiments`}>Preregistrations</a></li></ul></div>
+            <div className="legal">
+              <span>Exported {d.results.exported_at.slice(0, 10)} · {d.results.licence}</span>
+              <span>Press <kbd>?</kbd> for shortcuts</span>
+            </div>
           </footer>
         </div>
       </main>

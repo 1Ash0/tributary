@@ -74,3 +74,5 @@ Work Claude Code did while a required gate was open (ADR-011). Newest last.
 | 2026-12-12 | M6 C10: lens readout, run timeline, E2 arm progress, share card | M6 | G31 |
 | 2026-12-12 | M6 C10: fibre hover, phone framing, adaptive quality, contrast | M6 | G31 |
 | 2026-12-12 | M6 C10: final audit (claims, faults, focus, bundle split) | M6 | G31 |
+| 2026-12-12 | M6 C10: Midnight cobalt theme, Bricolage type, live run events | M6 | G31 |
+| 2026-12-12 | M6 C10: source identity colours, leaderboard, grouped nav, tour dock, product footer | M6 | G31 |
