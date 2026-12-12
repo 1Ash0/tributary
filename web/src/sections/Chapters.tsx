@@ -37,16 +37,17 @@ export function Cover({ d }: { d: All }) {
         </ul>
         <div className="hint"><i />{matchMedia("(hover: hover)").matches ? "Move your cursor: inside the lens is the warehouse as the catalog believes it is. Click any table to inspect it." : "Inside the drifting lens is the warehouse as the catalog believes it is. Tap a table to inspect it."}</div>
       </div>
-      <div className="figs">
-        <div className="fig">
+      <div className="figs" role="group" aria-label="The Estate, measured">
+        <div className="fhead"><span>The Estate, measured</span><span className="tier" title="Truth tier: measured, not declared">truth tier {d.results.tier}</span></div>
+        <div className="fig" style={{ ["--fc" as string]: "var(--ink)" }}>
           <div className="v"><Count to={d.lineage.truth.length} /><small>+ {d.lineage.truth_indirect.length} indirect</small></div>
           <div className="k">column-level flows really exist, verified by changing source data and watching what moves.</div>
         </div>
-        <div className="fig">
+        <div className="fig" style={{ ["--fc" as string]: "var(--ol)" }}>
           <div className="v" style={{ color: "var(--ol)" }}><R r={e1?.receipt} title="E1">{e1 ? <Count to={e1.overall.column.tp} ms={1500} /> : "—"}</R><small>of {d.lineage.truth.length}</small></div>
           <div className="k">reached the catalog through Airflow's OpenLineage provider. What it records is right; it records almost nothing.</div>
         </div>
-        <div className="fig">
+        <div className="fig" style={{ ["--fc" as string]: "var(--orange)" }}>
           <div className="v" style={{ color: "var(--orange)" }}><R r={e5?.receipt} title="E5">{e5 ? e5.arms["extracted-ol"].tp - d.lineage.pii.length : "—"}</R><small>of {piiCopies(d)}</small></div>
           <div className="k">downstream copies of personal data a governance layer can see by following that lineage.</div>
         </div>

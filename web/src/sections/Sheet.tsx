@@ -96,10 +96,19 @@ export function ScoreboardSection({ d }: { d: All }) {
         Every source of metadata scored against the same measured truth. Precision tells you whether you can trust what is
         there; coverage tells you how much is missing. An agent can't tell the two apart, so both decide what it gets wrong.
       </p>
-      <div className="tabs" role="tablist" aria-label="Leaderboard">
-        <button role="tab" aria-selected={tab === "lineage"} onClick={() => setTab("lineage")}>Lineage sources <span>{rows.length}</span></button>
-        <button role="tab" aria-selected={tab === "agents"} onClick={() => setTab("agents")}>Metadata agents <span>{agents.length}</span></button>
+      <div className="tabs" role="tablist" aria-label="Leaderboard"
+        onKeyDown={(e) => {
+          if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "Home" && e.key !== "End") return;
+          e.preventDefault();
+          const el = e.currentTarget;
+          const n = tab === "lineage" ? "agents" : "lineage";
+          setTab(e.key === "Home" ? "lineage" : e.key === "End" ? "agents" : n);
+          setTimeout(() => (el.querySelector('[aria-selected="true"]') as HTMLElement | null)?.focus(), 0);
+        }}>
+        <button role="tab" id="lb-tab-lineage" aria-controls="lb-panel" tabIndex={tab === "lineage" ? 0 : -1} aria-selected={tab === "lineage"} onClick={() => setTab("lineage")}>Lineage sources <span>{rows.length}</span></button>
+        <button role="tab" id="lb-tab-agents" aria-controls="lb-panel" tabIndex={tab === "agents" ? 0 : -1} aria-selected={tab === "agents"} onClick={() => setTab("agents")}>Metadata agents <span>{agents.length}</span></button>
       </div>
+      <div role="tabpanel" id="lb-panel" aria-labelledby={`lb-tab-${tab}`}>
       {tab === "lineage" ? (<>
       <div className="board scroll" role="table" aria-label="Lineage sources scored against truth">
         <div className="br head" role="row">
@@ -163,6 +172,7 @@ export function ScoreboardSection({ d }: { d: All }) {
         how far stated confidence sits from how often the method is right; lower is more honest.
       </p>
       </>)}
+      </div>
 
       <h3 className="sub">How the harness works</h3>
       <ol className="harness">

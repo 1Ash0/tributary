@@ -87,13 +87,13 @@ export async function loadAll(): Promise<All> {
 
 export const PROVENANCE: Record<string, { color: string; label: string }> = {
   declared: { color: "#7a7f8c", label: "declared" },
-  "extracted-ol": { color: "#3e8bff", label: "extracted from OpenLineage" },
-  "parsed-sql": { color: "#2b3cff", label: "parsed from SQL" },
+  "extracted-ol": { color: "var(--ol)", label: "extracted from OpenLineage" },
+  "parsed-sql": { color: "var(--sql)", label: "parsed from SQL" },
   "query-log": { color: "#8a5cff", label: "query log" },
   runtime: { color: "#9aa6b8", label: "runtime (agent access)" },
   crawled: { color: "#c9b48a", label: "crawled from the warehouse" },
-  "agent-suggested": { color: "#ffb000", label: "suggested by an agent" },
-  "human-approved": { color: "#18a058", label: "approved by a human" },
+  "agent-suggested": { color: "var(--fault)", label: "suggested by an agent" },
+  "human-approved": { color: "var(--ok)", label: "approved by a human" },
 };
 
 export const pct = (x: number | null | undefined, d = 0) => (x == null ? "—" : `${(x * 100).toFixed(d)}%`);

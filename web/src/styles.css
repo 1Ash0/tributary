@@ -757,3 +757,65 @@ section:not(.seen) .arm .lane i { width: 0 !important; } .arm .lane i { transiti
 .cmd.bare { width: auto; }
 :root:not([data-theme="dark"]) .tour ol i { background: rgba(13, 14, 17, 0.2); }
 @media (max-width: 720px) { .term pre i { display: none; } }
+
+/* ---- search palette */
+.palette { border-radius: 16px; box-shadow: 0 40px 100px -30px rgba(0, 0, 0, 0.7), 0 0 0 1px var(--hair); }
+.pal-in { display: flex; align-items: center; gap: 10px; padding: 0 16px 0 18px; border-bottom: 1px solid var(--hair); color: var(--ink-3); }
+.pal-in input { flex: 1; border: 0; padding: 18px 0; }
+.palette li { grid-template-columns: 74px minmax(0, 1fr) auto auto; border-radius: 9px; position: relative; }
+.palette li[aria-selected="true"] { background: var(--tint); }
+.palette li[aria-selected="true"]::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 3px; background: var(--sql); }
+.palette .k { justify-self: start; display: inline-flex; align-items: center; gap: 6px; padding: 3px 7px; border-radius: 6px; background: var(--tint-2); color: var(--ink-2); }
+.palette .k::before { content: ""; width: 6px; height: 6px; border-radius: 2px; background: var(--ink-3); }
+.palette .k-chapter::before { background: var(--sql); } .palette .k-action::before { background: var(--fault); } .palette .k-table::before { background: var(--ol); }
+.palette .k-chapter, .palette .k-action { color: var(--ink); }
+.palette mark { background: none; color: var(--ink); font-weight: 600; box-shadow: inset 0 -0.35em 0 color-mix(in oklab, var(--sql) 35%, transparent); border-radius: 2px; }
+.palette .l > span { color: var(--ink-2); }
+.pal-foot .n { margin-right: auto; color: var(--ink-3); }
+
+/* ---- fact history: a timeline on a rail, newest at the bottom, not a stack of boxes */
+.strata { gap: 0; position: relative; padding-left: 4px; }
+.strata::before { content: ""; position: absolute; left: 19px; top: 14px; bottom: 14px; width: 2px; border-radius: 2px; background: linear-gradient(var(--track-2), var(--track-2)); }
+.stratum { background: transparent; box-shadow: none; border-radius: 10px; padding: 11px 14px 11px 8px; grid-template-columns: 16px minmax(0, 1fr) auto; position: relative; }
+.stratum:hover { box-shadow: none; background: var(--tint); }
+.stratum[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--hair); background: var(--tint); }
+.stratum .gem { width: 12px; height: 12px; justify-self: center; box-shadow: 0 0 0 4px var(--sheet), 0 0 14px -2px currentColor; position: relative; z-index: 1; }
+.stratum .c { padding: 2px 7px; border-radius: 6px; background: var(--tint-2); font-size: 12px; }
+.stratum .c:empty { display: none; }
+
+/* ---- phone menu: the six destinations as a sheet, not a clipped scroller */
+.nav-btn.menu { display: none; width: 38px; padding: 0; justify-content: center; }
+.nav-btn.menu span, .nav-btn.menu span::before, .nav-btn.menu span::after { display: block; width: 16px; height: 2px; border-radius: 2px; background: currentColor; position: relative; }
+.nav-btn.menu span::before, .nav-btn.menu span::after { content: ""; position: absolute; left: 0; }
+.nav-btn.menu span::before { top: -5px; } .nav-btn.menu span::after { top: 5px; }
+@media (max-width: 720px) {
+  .nav ol.groups { display: none; }
+  .nav-btn.menu { display: inline-flex; }
+  .nav { justify-content: space-between; }
+  .nav .brand span { display: inline; }
+}
+.menu-bg { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, 0.45); backdrop-filter: blur(4px); animation: fade 0.15s; }
+.menu-sheet { position: absolute; inset: 8px 8px auto 8px; max-height: calc(100dvh - 16px); overflow-y: auto; border-radius: 18px; background: var(--card); box-shadow: 0 0 0 1px var(--hair), 0 40px 80px -30px rgba(0, 0, 0, 0.8); padding: 10px 10px 14px; animation: drop 0.22s cubic-bezier(.2,.8,.2,1); }
+@keyframes drop { from { opacity: 0; translate: 0 -10px; } }
+.menu-sheet .mhead { display: flex; justify-content: space-between; align-items: center; padding: 4px 4px 10px 8px; border-bottom: 1px solid var(--hair); }
+.menu-sheet .brand { display: flex; gap: 10px; align-items: center; font: 600 18px var(--display); }
+.menu-sheet ol { list-style: none; margin: 0; padding: 6px 0; }
+.menu-sheet > ol > li > a { display: block; padding: 12px 12px; border-radius: 10px; font: 600 22px/1.1 var(--display); letter-spacing: -0.02em; color: var(--ink); text-decoration: none; }
+.menu-sheet a[aria-current="true"] { color: var(--sql); }
+.menu-sheet ol.sub { padding: 0 0 6px 12px; display: flex; flex-wrap: wrap; gap: 6px; }
+.menu-sheet ol.sub a { display: block; padding: 7px 11px; border-radius: 8px; font: 500 14px var(--sans); color: var(--ink-2); text-decoration: none; box-shadow: inset 0 0 0 1px var(--hair); }
+.menu-sheet .mfoot { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding-top: 10px; border-top: 1px solid var(--hair); }
+.menu-sheet .mfoot .btn { justify-content: center; }
+@media (prefers-reduced-motion: reduce) { .menu-sheet { animation: none; } }
+.menu-sheet .brand span { display: inline; }
+
+/* ---- cover readout: one glass instrument, three measured rows */
+.cover .figs { gap: 0; border-radius: 16px; overflow: hidden; background: color-mix(in oklab, var(--card) 78%, transparent); backdrop-filter: blur(16px) saturate(1.2); -webkit-backdrop-filter: blur(16px) saturate(1.2); box-shadow: 0 0 0 1px var(--hair), 0 30px 70px -40px rgba(0, 0, 0, 0.6); align-self: center; }
+.cover .fhead { display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; border-bottom: 1px solid var(--hair); font: 500 12.5px/1 var(--sans); color: var(--ink-3); }
+.cover .fhead .tier { padding: 4px 8px; border-radius: 6px; background: color-mix(in oklab, var(--sql) 16%, transparent); color: var(--ink); font: 500 11.5px/1 var(--mono); }
+.cover .fig { background: transparent; box-shadow: none; border-radius: 0; padding: 16px 18px 18px 22px; position: relative; }
+.cover .fig + .fig { border-top: 1px solid var(--hair); }
+.cover .fig::before { content: ""; position: absolute; left: 0; top: 18px; width: 3px; height: 34px; border-radius: 0 3px 3px 0; background: var(--fc); }
+.cover .fig .v { font-weight: 600; font-size: 50px; }
+@media (max-width: 980px) { .cover .fhead { grid-column: 1 / -1; } .cover .fig + .fig { border-top: 0; box-shadow: inset 1px 0 0 var(--hair); } }
+@media (max-width: 720px) { .cover .fig + .fig { box-shadow: none; border-top: 1px solid var(--hair); } }

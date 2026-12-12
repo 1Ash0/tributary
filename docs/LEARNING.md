@@ -77,3 +77,4 @@ Work Claude Code did while a required gate was open (ADR-011). Newest last.
 | 2026-12-12 | M6 C10: Midnight cobalt theme, Bricolage type, live run events | M6 | G31 |
 | 2026-12-12 | M6 C10: source identity colours, leaderboard, grouped nav, tour dock, product footer | M6 | G31 |
 | 2026-12-12 | M6 C10: Graphite Volt palette (tokens drive page and 3D), leaderboard tabs, quickstart, FAQ, share card | M6 | G31 |
+| 2026-12-12 | M6 C10: phone menu, search highlighting, fact timeline, cover readout, keyboard tabs | M6 | G31 |

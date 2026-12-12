@@ -49,6 +49,9 @@ function Shell({ d }: { d: All }) {
   const [cur, setCur] = useState<Chapter>("cover");
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const [search, setSearch] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const menuBtn = useRef<HTMLButtonElement>(null);
+  const closeMenu = () => { setMenu(false); setTimeout(() => menuBtn.current?.focus(), 0); };
   const [help, setHelp] = useState(false);
   const [ins, setIns] = useState<Inspect | null>(() => {
     const p = new URLSearchParams(location.search);
@@ -182,8 +185,42 @@ function Shell({ d }: { d: All }) {
         <button className="nav-btn theme" onClick={flipTheme} aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"} title="Theme (T)"><span className="moon" aria-hidden /></button>
         <a className="gh" href={REPO}>GitHub</a>
         <a className="cta" href="#use">Run it</a>
+        <button ref={menuBtn} className="nav-btn menu" aria-expanded={menu} aria-controls="menu-sheet" aria-label="Menu" onClick={() => setMenu(true)}><span aria-hidden /></button>
         <i className="progress-line" ref={bar} aria-hidden />
       </nav>
+
+      {menu && (
+        <div className="menu-bg" onMouseDown={closeMenu}>
+          <div id="menu-sheet" className="menu-sheet" role="dialog" aria-modal="true" aria-label="Menu" onMouseDown={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") { e.stopPropagation(); closeMenu(); return; }
+              if (e.key !== "Tab") return;
+              const f = [...e.currentTarget.querySelectorAll<HTMLElement>("a, button")];
+              const first = f[0], last = f[f.length - 1];
+              if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+              else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+            }}
+            onClick={(e) => { if ((e.target as HTMLElement).closest("a")) setMenu(false); }}>
+            <div className="mhead"><span className="brand"><i /><span>Tributary</span></span><button className="nav-btn" autoFocus onClick={closeMenu} aria-label="Close menu">✕</button></div>
+            <ol>
+              {GROUPS.map(([t, to, members]) => (
+                <li key={t}>
+                  <a href={`#${to}`} aria-current={members.includes(cur)}>{t}</a>
+                  {members.length > 1 && t === "Tour" && (
+                    <ol className="sub">{CHAPTERS.filter((c) => members.includes(c[0]) && c[0] !== "cover").map(([id, n]) => <li key={id}><a href={`#${id}`} aria-current={cur === id}>{n}</a></li>)}</ol>
+                  )}
+                </li>
+              ))}
+            </ol>
+            <div className="mfoot">
+              <button className="btn ghost" onClick={() => { setMenu(false); setSearch(true); }}>Search the Estate</button>
+              <button className="btn ghost" onClick={flipTheme}>{theme === "dark" ? "Light mode" : "Dark mode"}</button>
+              <a className="btn ghost" href={REPO}>GitHub</a>
+              <a className="btn primary" href="#use">Run it</a>
+            </div>
+          </div>
+        </div>
+      )}
 
       {!ins && cur !== "cover" && CHAPTERS[idx]?.[3] === "story" && (
         <nav className="tour" aria-label="Tour">
