@@ -4,7 +4,7 @@
     python -m estate.checks.data_audit --gates DQ1,DQ2 # a subset, for development
 
 Built so far: DQ1 to DQ6 on the raw Olist layer and the synthetic PII tables, DQ7 on the truth manifest,
-DQ11 on the manifest and PII (staging and marts join in slice 4).
+DQ11 on the manifest, PII, question bank, and staging and marts (built twice in a scratch database).
 DQ8 by perturbation over dbt and task SQL (slice 4).
 DQ9 and DQ10 live in estate/checks/harness_gates.py; DQ10 and DQ12 need human review to pass.
 Every run writes a JSON report to <results_dir>/data-audit/ with the commit, spec hash and data version.
@@ -30,6 +30,7 @@ import yaml
 from psycopg import sql
 
 from estate.checks.annotation import dq12_problems
+from estate.checks.build_determinism import check as build_check
 from estate.checks.determinism import COVERS, PENDING, fingerprint_in_subprocess
 from estate.checks.harness_gates import dq9_problems, dq10_problems
 from estate.checks.manifest_validity import validate_manifest
@@ -453,6 +454,8 @@ def dq11(ctx: Context) -> GateResult:
         cols = [t["key"]] + [c["name"] for c in t["columns"]]
         if warehouse_rows_sha256(ctx, t["name"], cols) != runs[0][t["name"]]:
             r.problems.append(f"{t['name']} in the warehouse differs from a fresh generation (rerun make estate)")
+    problems, r.metrics["derived"] = build_check(ctx.cfg)
+    r.problems.extend(problems)
     return r
 
 

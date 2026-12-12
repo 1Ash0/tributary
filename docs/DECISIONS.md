@@ -322,3 +322,17 @@ Decision: allow the oracle lakehouse (`harness/oracle.py`) for registered arms o
 Consequence, stated plainly: the oracle graph contains everything the impact, root_cause, compliance and
 discovery answers are computed from. That is the point of the arm (an upper bound with perfect metadata), so
 its accuracy measures how well the agent uses perfect context, not leakage. Rule 6 holds for every other arm.
+
+## ADR-027: DQ11 builds staging and marts in a scratch database, not in the warehouse
+Context: DQ11 (determinism) covered only the truth manifest and the synthetic PII tables; staging and marts were
+listed as pending. DQ8 already rebuilds every derived table inside the warehouse and rolls back, but that holds
+exclusive locks on the tables agents query, so it cannot run while an experiment is reading the warehouse.
+Decision: `estate/checks/build_determinism.py` copies the raw and PII inputs from the warehouse (read only) into
+the database named by `[warehouse] scratch_dbname`, builds every derived table there twice from the inputs alone
+with the same builders DQ8 uses, requires identical column hashes, then requires the warehouse to match. The
+scratch database is dropped after every run. dbt's database qualifier is stripped from compiled SQL so it runs in
+the scratch database; nothing else in the SQL changes. Append-only tables (`materialized: append_only`) are
+compared on distinct values, since the warehouse keeps one row per run. The question bank joins the
+seed-independent fingerprint. DQ11 now has nothing pending.
+Consequence: DQ11 can run at any time, including during experiments. It takes about a minute and needs the
+warehouse user to be allowed to create databases (true for the compose service).

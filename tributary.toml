@@ -42,6 +42,7 @@ airflow_key_packages = [
 host = "127.0.0.1"
 port = 54329
 dbname = "estate"
+scratch_dbname = "estate_dq11"   # DQ11 builds staging and marts here, never in the warehouse; dropped after each run
 user = "estate"
 compose_service = "warehouse"
 

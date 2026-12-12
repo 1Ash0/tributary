@@ -26,6 +26,7 @@ from collections import defaultdict, deque
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import psycopg
@@ -136,6 +137,16 @@ def topo_sort(nodes: dict[str, Builder]) -> list[Builder]:
 
 
 # --------------------------------------------------------------------------- hashing
+
+
+def no_input_columns(spec_dir: Path) -> set[str]:
+    """Columns built from no input (run timestamps, literals): their values are not a function of the data."""
+    return {
+        f"{m['name']}.{c['name']}"
+        for m in yaml.safe_load((spec_dir / "models.yaml").read_text(encoding="utf-8"))["models"]
+        for c in m["columns"]
+        if not c["inputs"]
+    }
 
 
 def column_hashes(conn: psycopg.Connection[Any], datasets: Iterable[dict[str, Any]]) -> dict[str, str]:
@@ -249,12 +260,7 @@ def run_dq8(cfg: Config, conn: psycopg.Connection[Any], only: list[str] | None =
     derived = [d for d in manifest["datasets"] if d["name"] in built]
     if {d["name"] for d in manifest["datasets"] if d["layer"] not in ("raw", "pii")} != built:
         raise RuntimeError(f"manifest datasets and builders differ: {sorted(built)}")
-    no_input = {
-        f"{m['name']}.{c['name']}"
-        for m in yaml.safe_load((spec_dir / "models.yaml").read_text(encoding="utf-8"))["models"]
-        for c in m["columns"]
-        if not c["inputs"]
-    }
+    no_input = no_input_columns(spec_dir)
     value_adj, full_adj = closures(manifest)
     srcs = sorted(
         {e["src"] for e in manifest["column_edges"]} | {e["src"] for e in manifest["indirect_edges"]},
