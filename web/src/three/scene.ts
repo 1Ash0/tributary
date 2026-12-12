@@ -78,6 +78,8 @@ export class EstateScene {
   private replayPlan: { start: number[]; dur: number[]; spans: { t0: number; t1: number; task: string; i: number }[]; total: number } | null = null;
   private replayPrev = -1;
   private pingColor = new THREE.Color(COLORS.cobalt);
+  private beamCol = new THREE.Color(COLORS.cobalt);
+  private dyeColor = new THREE.Color(COLORS.orange);
   private pings: { mesh: THREE.Mesh; t: number; base: number }[] = [];
   private labels: { el: HTMLElement; at: THREE.Vector3; show: (c: Chapter) => boolean }[] = [];
   private hoverLabel: HTMLElement;
@@ -320,7 +322,7 @@ export class EstateScene {
     ring.position.y = 0.015;
     const beam = new THREE.Mesh(
       new THREE.CylinderGeometry(R, R, 4.6, 96, 1, true),
-      new THREE.ShaderMaterial({ ...BEAM, uniforms: { uCol: { value: new THREE.Color(COLORS.cobalt) }, uOpacity: { value: 1 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
+      new THREE.ShaderMaterial({ ...BEAM, uniforms: { uCol: { value: this.beamCol }, uOpacity: { value: 1 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
     );
     beam.position.y = 2.3;
     (beam.material as THREE.ShaderMaterial).uniforms.uOpacity.value = 0.45;
@@ -378,9 +380,13 @@ export class EstateScene {
 
   /** Each capture source has its own identity colour, shared with the page: OpenLineage cyan, Parsed SQL cobalt. */
   private themeName: Theme = "light";
+  /** Colours come from the page's design tokens when it sets them, so one palette drives page and scene. */
+  private tok(name: string, fallback: string) {
+    return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+  }
   private srcColor() {
     const T = THEMES[this.themeName];
-    return this.source === "extracted-ol" ? (this.themeName === "dark" ? "#3fd8f3" : "#0a93bd") : T.cobalt;
+    return this.source === "extracted-ol" ? this.tok("--ol", this.themeName === "dark" ? "#3fd8f3" : "#0a93bd") : this.tok("--sql", T.cobalt);
   }
   private paintSource() {
     const c = this.srcColor();
@@ -391,28 +397,31 @@ export class EstateScene {
   setTheme(t: Theme) {
     this.themeName = t;
     const T = THEMES[t];
-    const bg = new THREE.Color(T.bg);
+    const bg = new THREE.Color(this.tok("--scene-fog", T.bg));
+    const sql = this.tok("--sql", T.cobalt);
     // dark draws over the page's own gradient; fog fades slabs into its average tone
     this.scene.background = t === "dark" ? null : bg;
     this.renderer.setClearColor(bg, t === "dark" ? 0 : 1);
     (this.scene.fog as THREE.Fog).color = bg;
-    this.pingColor.set(T.cobalt);
-    for (const p of this.pings) (p.mesh.material as THREE.MeshBasicMaterial).color.set(T.cobalt);
+    this.pingColor.set(sql);
+    this.beamCol.set(sql);
+    for (const p of this.pings) (p.mesh.material as THREE.MeshBasicMaterial).color.set(sql);
     this.floorMat.color.set(T.shadow[0]);
     this.floorMat.opacity = T.shadow[1];
     this.hemi.intensity = T.hemi;
     this.scene.environmentIntensity = T.env;
     this.renderer.toneMappingExposure = T.exposure;
-    this.mats.get("mart")?.color.set(T.mart);
+    this.mats.get("mart")?.color.set(this.tok("--scene-mart", T.mart));
     this.portMat.color.set(T.port);
-    this.lineMat?.color.set(T.line);
+    this.lineMat?.color.set(this.tok("--scene-line", T.line));
     const u = this.sheath.uniforms;
-    u.uBody.value.setRGB(...T.body);
-    u.uRim.value.setRGB(...T.rim);
-    u.uHi.value.setRGB(...T.hi);
+    const rgb = (name: string, f: readonly [number, number, number]) => { const v = this.tok(name, ""); return v ? new THREE.Color(v) : new THREE.Color().setRGB(...f); };
+    u.uBody.value.copy(rgb("--glass-body", T.body));
+    u.uRim.value.copy(rgb("--glass-rim", T.rim));
+    u.uHi.value.copy(rgb("--glass-hi", T.hi));
     u.uBase.value = T.base;
     u.uInk.value.set(T.ink);
-    u.uCobalt.value.set(T.cobalt);
+    u.uCobalt.value.set(sql);
     this.paintSource();
   }
 
@@ -829,7 +838,7 @@ export class EstateScene {
       const s = r.guarded ? 1 : 1 + 0.25 * Math.sin(this.time * 6) * (this.motion ? 1 : 0);
       m.compose(new THREE.Vector3(p[0], p[1] + 0.06, p[2]), q, new THREE.Vector3(s, s, s));
       this.rings.setMatrixAt(i, m);
-      this.rings.setColorAt(i, new THREE.Color(r.guarded ? COLORS.cobalt : COLORS.orange));
+      this.rings.setColorAt(i, r.guarded ? this.pingColor : this.dyeColor);
     });
     this.rings.instanceMatrix.needsUpdate = true;
     if (this.rings.instanceColor) this.rings.instanceColor.needsUpdate = true;

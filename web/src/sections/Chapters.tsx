@@ -32,6 +32,9 @@ export function Cover({ d }: { d: All }) {
           <a className="btn ghost" href="#scoreboard">Open the leaderboard</a>
           <button className="btn ghost" onClick={() => bus.emit("search")}>Search the Estate <kbd>⌘K</kbd></button>
         </div>
+        <ul className="stack" aria-label="Runs on">
+          <li>Runs on</li>{["Airflow", "dbt", "OpenLineage", "Postgres", "Apache Iceberg", "MCP", "Groq free tier"].map((t) => <li key={t}>{t}</li>)}
+        </ul>
         <div className="hint"><i />{matchMedia("(hover: hover)").matches ? "Move your cursor: inside the lens is the warehouse as the catalog believes it is. Click any table to inspect it." : "Inside the drifting lens is the warehouse as the catalog believes it is. Tap a table to inspect it."}</div>
       </div>
       <div className="figs">
@@ -40,7 +43,7 @@ export function Cover({ d }: { d: All }) {
           <div className="k">column-level flows really exist, verified by changing source data and watching what moves.</div>
         </div>
         <div className="fig">
-          <div className="v" style={{ color: "var(--cobalt)" }}><R r={e1?.receipt} title="E1">{e1 ? <Count to={e1.overall.column.tp} ms={1500} /> : "—"}</R><small>of {d.lineage.truth.length}</small></div>
+          <div className="v" style={{ color: "var(--ol)" }}><R r={e1?.receipt} title="E1">{e1 ? <Count to={e1.overall.column.tp} ms={1500} /> : "—"}</R><small>of {d.lineage.truth.length}</small></div>
           <div className="k">reached the catalog through Airflow's OpenLineage provider. What it records is right; it records almost nothing.</div>
         </div>
         <div className="fig">
@@ -264,7 +267,7 @@ export function XRayChapter({ d }: { d: All }) {
         <h2>Lineage is read, not observed.</h2>
         <p>
           Most column lineage is reconstructed by parsing SQL. Pick a model (or click a slab in the scene) and an output
-          column. <strong>Cobalt</strong> marks the source columns the parser found; <strong>grey</strong> marks true sources it missed.
+          column. <strong style={{ color: "var(--cobalt)" }}>Green</strong> marks the source columns the parser found; <strong>grey</strong> marks true sources it missed.
         </p>
         <div className="row" style={{ marginTop: 0 }}>
           <select aria-label="dbt model" value={model} onChange={(e) => { setModel(e.target.value); setCol(null); }} style={{ width: "auto", flex: 1 }}>
@@ -347,7 +350,7 @@ export function BlastChapter({ d }: { d: All }) {
         <p>
           {d.lineage.pii.length} synthetic personal-data columns were planted. Policy follows lineage: whatever is derived
           from an email is treated as an email. Watch one spread. <strong style={{ color: "var(--orange)" }}>Orange</strong> is
-          personal data moving where no policy follows; <strong style={{ color: "var(--cobalt)" }}>cobalt</strong> is movement the
+          personal data moving where no policy follows; <strong style={{ color: "var(--cobalt)" }}>green</strong> is movement the
           governance layer can see.
         </p>
         <select aria-label="Personal-data column" value={pii} onChange={(e) => setPii(e.target.value)}>

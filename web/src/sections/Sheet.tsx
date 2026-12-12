@@ -39,15 +39,34 @@ function scoreboard(d: All): Row[] {
   });
 }
 
-function Copy({ text }: { text: string }) {
+function Copy({ text, bare, label }: { text: string; bare?: boolean; label?: string }) {
   const [ok, setOk] = useState(false);
+  const btn = <button onClick={() => { navigator.clipboard?.writeText(text).then(() => { setOk(true); setTimeout(() => setOk(false), 1400); }); }} aria-label={label ?? `Copy ${text}`}>{ok ? "Copied" : "Copy"}</button>;
+  if (bare) return <span className="cmd bare">{btn}</span>;
   return (
     <span className="cmd">
       <code>{text}</code>
-      <button onClick={() => { navigator.clipboard?.writeText(text).then(() => { setOk(true); setTimeout(() => setOk(false), 1400); }); }} aria-label={`Copy ${text}`}>{ok ? "Copied" : "Copy"}</button>
+      {btn}
     </span>
   );
 }
+
+const QUICK: [string, string][] = [
+  ["git clone https://github.com/1Ash0/tributary && cd tributary", ""],
+  ["make setup", "local environment, no paid services"],
+  ["make estate", "build the Estate and its truth manifest"],
+  ["make run", "run the Airflow Dags, capture events"],
+  ["make score", "score captured metadata against truth"],
+];
+
+const FAQ: [string, string][] = [
+  ["Is Tributary a product I can buy?", "No. It is an open benchmark and the harness that runs it. Everything runs on one laptop with free tools, and every number on this page can be regenerated from the repository."],
+  ["Whose data is in the Estate?", "The public Olist Brazilian e-commerce dataset (CC BY-NC-SA 4.0). The personal data is synthetic and planted on purpose, so governance can be scored. This site shows metadata only, never rows."],
+  ["How do you know what the true lineage is?", "By perturbation: change a source column, re-run everything downstream, and count a column as fed only if its output moves. The spec is checked against that, not the other way round."],
+  ["Can I test my own catalog or lineage tool?", "Yes. Run the Estate, point your tool at it and run make score. For a quick coverage check, drop an OpenLineage log into the survey on this page; it never leaves your browser."],
+  ["Why can't I see E2's accuracy yet?", "E2 is preregistered. Looking at partial accuracy while it runs is how results get bent, so it is graded once, when every arm has finished."],
+  ["What does it cost to run?", "Nothing. Postgres, Airflow, dbt and Iceberg run locally; the agents use open models on Groq's free tier with no payment method attached."],
+];
 
 const HARNESS: [string, string, string][] = [
   ["Estate", "Olist on Postgres, built by Airflow and dbt, with synthetic PII planted", "estate"],
@@ -63,13 +82,25 @@ export function ScoreboardSection({ d }: { d: All }) {
   const e1 = d.results.e1, e5 = d.results.e5;
   const best = rows.reduce((a, r) => (r.pii > a.pii ? r : a), rows[0]);
   const bestP = Math.max(...rows.map((r) => r.precision ?? 0));
+  const [tab, setTab] = useState<"lineage" | "agents">("lineage");
+  const agents = useMemo(() => {
+    const m = new Map<string, E3Run>();
+    for (const r of d.results.e3) m.set(`${r.task}|${r.model}`, r);
+    return [...m.values()].sort((a, b) => b.f1 - a.f1 || a.ece - b.ece);
+  }, [d]);
+  const bestEce = Math.min(...agents.map((r) => r.ece));
   return (
     <section id="scoreboard" className="sec" aria-label="Scoreboard">
       <h2>The <em>leaderboard</em>.</h2>
       <p className="lede">
-        Every source of lineage scored against the same measured truth. Precision tells you whether you can trust what is
+        Every source of metadata scored against the same measured truth. Precision tells you whether you can trust what is
         there; coverage tells you how much is missing. An agent can't tell the two apart, so both decide what it gets wrong.
       </p>
+      <div className="tabs" role="tablist" aria-label="Leaderboard">
+        <button role="tab" aria-selected={tab === "lineage"} onClick={() => setTab("lineage")}>Lineage sources <span>{rows.length}</span></button>
+        <button role="tab" aria-selected={tab === "agents"} onClick={() => setTab("agents")}>Metadata agents <span>{agents.length}</span></button>
+      </div>
+      {tab === "lineage" ? (<>
       <div className="board scroll" role="table" aria-label="Lineage sources scored against truth">
         <div className="br head" role="row">
           <span role="columnheader" aria-label="Rank">#</span>
@@ -102,6 +133,36 @@ export function ScoreboardSection({ d }: { d: All }) {
         The dotted figures are the preregistered measurements they reproduce: E1 for OpenLineage, E5 for personal data.
         {best && best.pii < best.nPii ? ` Even the best source governs ${best.pii} of ${best.nPii} copies of personal data.` : ""}
       </p>
+      </>) : (<>
+      <div className="board scroll" role="table" aria-label="Methods that write metadata, scored against truth">
+        <div className="br ag head" role="row">
+          <span role="columnheader" aria-label="Rank">#</span>
+          <span role="columnheader">Method · task</span>
+          <span role="columnheader">F1 with 95% interval <span className="small">(ranked)</span></span>
+          <span role="columnheader" className="r">Precision</span>
+          <span role="columnheader" className="r">Recall</span>
+          <span role="columnheader" className="r">Calibration error</span>
+        </div>
+        {agents.map((r, i) => (
+          <div className="br ag" role="row" key={r.task + r.model} style={{ ["--rc" as string]: modelColor(r.model) }}>
+            <span role="cell" className="rank">{i + 1}</span>
+            <span role="cell" className="who"><i className="sw" aria-hidden /><b>{r.model.replace("openai/", "")}</b><span className="small">{r.task === "pii" ? "classify personal-data columns" : "link columns to glossary terms"}</span></span>
+            <span role="cell" className="cov">
+              <span className="track ci"><i style={{ width: `${r.f1 * 100}%` }} /><em style={{ left: `${r.f1_ci95[0] * 100}%`, width: `${Math.max(0.5, (r.f1_ci95[1] - r.f1_ci95[0]) * 100)}%` }} /></span>
+              <span className="n"><R r={r.receipt} title={`E3 · ${r.model}`}>{fx(r.f1, 2)}</R></span>
+            </span>
+            <span role="cell" className="r" data-l="Precision">{pct(r.precision)}</span>
+            <span role="cell" className="r" data-l="Recall">{pct(r.recall)}</span>
+            <span role="cell" className="r" data-l="Calibration error"><span className={r.ece === bestEce ? "best" : ""}>{fx(r.ece, 3)}</span></span>
+          </div>
+        ))}
+      </div>
+      <p className="small" style={{ marginTop: 12 }}>
+        E3, preregistered: open models on Groq's free tier and a regex baseline write PII classifications and glossary links;
+        each suggestion is scored against truth. The outlined bracket on each bar is the bootstrapped 95% interval. Calibration error says
+        how far stated confidence sits from how often the method is right; lower is more honest.
+      </p>
+      </>)}
 
       <h3 className="sub">How the harness works</h3>
       <ol className="harness">
@@ -112,11 +173,13 @@ export function ScoreboardSection({ d }: { d: All }) {
 
       <h3 className="sub" id="use">Use it</h3>
       <div className="use">
-        <div className="panel">
+        <div className="panel term-panel">
           <h3>Score your own catalog</h3>
-          <p>Run the Estate, point your capture tool at it, and score what it records against the same truth.</p>
-          <Copy text="make setup && make estate && make run" />
-          <Copy text="make score" />
+          <p>Run the Estate on your laptop, point your capture tool at it, and score what it records against the same truth.</p>
+          <div className="term" aria-label="Quickstart commands">
+            <div className="bar"><span>quickstart</span><Copy bare label="Copy the quickstart commands" text={QUICK.map(([c]) => c).join("\n")} /></div>
+            <pre>{QUICK.map(([c, n]) => <span key={c}><b>$</b> {c}{n && <i>  # {n}</i>}{"\n"}</span>)}</pre>
+          </div>
         </div>
         <div className="panel">
           <h3>Check your lineage today</h3>
@@ -560,6 +623,10 @@ export function MethodSection({ d }: { d: All }) {
         {Object.entries(gates).map(([k, g]) => (
           <div className="gate" key={k}><b>{k}</b><span>{GATES[k] ?? g.name} <span className={g.status === "pass" ? "ok" : ""}>· {g.status}</span></span></div>
         ))}
+      </div>
+      <h3 className="sub">Questions</h3>
+      <div className="faq">
+        {FAQ.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}
       </div>
     </section>
   );

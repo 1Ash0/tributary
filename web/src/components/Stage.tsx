@@ -39,7 +39,7 @@ export function Stage({ d, children }: { d: All; children: ReactNode }) {
       <div className="hud" ref={hud} aria-hidden />
       {failed && (
         <div className="nogl poster">
-          <img src="./og.jpg" alt="The Estate in 3D: tables as glossy slabs, column flows as glass fibres, the few the catalog recorded lit in cobalt." />
+          <img src="./og.jpg" alt="The Estate in 3D: tables as glossy slabs, column flows as glass fibres, the few the catalog recorded lit up." />
           <p>This browser could not start WebGL, so this is a still of the 3D Estate. Every number, search and inspector below still works.</p>
         </div>
       )}

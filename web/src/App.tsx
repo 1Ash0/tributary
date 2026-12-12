@@ -121,7 +121,7 @@ function Shell({ d }: { d: All }) {
   // theme
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#090b12" : "#ecebe7");
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#0a0a0b" : "#ecebe7");
     scene?.setTheme(theme);
   }, [theme, scene]);
   useEffect(() => {
